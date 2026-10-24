@@ -172,6 +172,28 @@ impl Setup {
         output
     }
 
+    /// `dispatch run` for `date` with a triage worker that files nothing, so
+    /// the issues Reconcile returned to triage stay as it left them. The run
+    /// must leave nothing unfinished but those issues' triage.
+    fn run_leaving_untriaged(&self, date: Date) -> Output {
+        self.world.plan(json!({"triage": [[], []]}));
+        let output = self.world.run(&day(date));
+        let unfinished = self.journal(date).unfinished;
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "{}\n{unfinished:?}",
+            text(&output.stderr)
+        );
+        assert!(
+            unfinished
+                .iter()
+                .all(|line| line.starts_with("triage of ") && line.ends_with(" was not filed")),
+            "{unfinished:?}"
+        );
+        output
+    }
+
     /// `dispatch run` for `date` with `rad` behind the scripted fixture
     /// running `prelude` first.
     fn run_scripted(&self, date: Date, prelude: &str) -> Output {
@@ -575,7 +597,7 @@ fn an_operation_by_another_identity_invalidates_the_triage() {
     let op = s.comment(&changed, OPERATOR_DID, "It also needs an example.");
     let today = s.today();
 
-    s.run(today);
+    s.run_leaving_untriaged(today);
 
     let record = s.record(&changed);
     assert_eq!(record.status, RecordStatus::Untriaged);
@@ -783,7 +805,7 @@ fn each_revisit_condition_is_met_only_by_its_fact() {
         issues.push(issue);
     }
 
-    s.run(today);
+    s.run_leaving_untriaged(today);
 
     for ((revisit, met), issue) in cases.iter().zip(&issues) {
         let record = s.record(issue);
@@ -812,7 +834,7 @@ fn a_met_deferral_returns_the_issue_to_triage_with_its_record_as_prior() {
     });
     s.ledger.write_triage(&before).unwrap();
 
-    s.run(today);
+    s.run_leaving_untriaged(today);
 
     let record = s.record(&issue);
     assert_eq!(record.status, RecordStatus::Untriaged);

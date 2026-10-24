@@ -9,6 +9,7 @@ pub mod lock;
 pub mod reconcile;
 pub mod revisit;
 pub mod sync;
+pub mod triage;
 
 use crate::catalog::Catalog;
 use crate::config::{self, Config};
@@ -212,9 +213,14 @@ impl Run {
             match stage {
                 Stage::Sync => self.guarded(stage, sync::run)?,
                 Stage::Reconcile => self.guarded(stage, reconcile::run)?,
-                Stage::Triage | Stage::Execute => {
-                    self.guarded(stage, |run| run.launching_stage(stage))?;
+                Stage::Triage => {
+                    self.guarded(stage, |run| run.launching_stage(stage, triage::run))?;
                 }
+                Stage::Execute => self.guarded(stage, |run| {
+                    run.launching_stage(stage, |run| {
+                        run.finish_stage(stage, vec![NOTHING_TO_DO.to_string()])
+                    })
+                })?,
                 Stage::Brief => {
                     if let Some(reason) = brief::run(self)? {
                         eprintln!("dispatch: {reason}");
@@ -243,9 +249,13 @@ impl Run {
         self.finish_stage(stage, vec![format!("failed: {error}")])
     }
 
-    /// A stage that launches workers. After the deadline it launches nothing
-    /// and says so; before it, it has nothing to launch yet.
-    fn launching_stage(&mut self, stage: Stage) -> Result<()> {
+    /// A stage that launches workers: `work` before the deadline, and after
+    /// it nothing but saying so.
+    fn launching_stage(
+        &mut self,
+        stage: Stage,
+        work: impl FnOnce(&mut Run) -> Result<()>,
+    ) -> Result<()> {
         if self.past_deadline() {
             let missed = format!(
                 "the deadline passed before {}; no launches were made",
@@ -254,7 +264,7 @@ impl Run {
             self.journal.unfinished.push(missed.clone());
             return self.finish_stage(stage, vec![missed]);
         }
-        self.finish_stage(stage, vec![NOTHING_TO_DO.to_string()])
+        work(self)
     }
 }
 

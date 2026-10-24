@@ -6,7 +6,7 @@ mod support;
 use dispatch::forge::Rad;
 use dispatch::ledger::git::LedgerGit;
 use dispatch::ledger::records::{FORMAT_VERSION, RunJournal, Stage, StageResult};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::path::Path;
 use std::process::Command;
@@ -117,6 +117,19 @@ fn the_sync_stage_clones_the_repository_arms_it_and_notes_its_open_issues() {
         "It breaks.",
         1_791_000_000_000,
     );
+    // The triage worker defers the issue, so the run leaves nothing unfinished.
+    world.plan(json!({"triage": [[{
+        "call": "file_triage",
+        "arguments": {
+            "issue": id,
+            "outcome": {
+                "kind": "defer",
+                "reason": "It waits on the release.",
+                "revisit": {"type": "after", "date": "2099-01-01"}
+            },
+            "evidence": "Read the issue."
+        }
+    }]]}));
     let today = world.today();
 
     let output = world.run(&today);
