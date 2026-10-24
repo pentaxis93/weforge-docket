@@ -161,6 +161,52 @@ fn a_ledger_rad_could_not_initialize_is_removed_so_the_next_run_founds_it_again(
 }
 
 #[test]
+fn a_run_that_could_not_add_the_operator_is_completed_by_the_next() {
+    let world = World::new();
+    let failed_once = world.root().join("id-failed");
+    let flaky = world.root().join("rad-flaky-id");
+    fs::write(
+        &flaky,
+        format!(
+            "#!/bin/sh\nif [ \"$1\" = id ] && [ ! -e {marker} ]; then : > {marker}; echo 'refused'; exit 1; fi\nexec {rad} \"$@\"\n",
+            marker = failed_once.display(),
+            rad = world.bin.join("rad").display()
+        ),
+    )
+    .expect("the script is written");
+    fs::set_permissions(&flaky, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+        .expect("the script is executable");
+    let path = world.config_with(|table| {
+        table["harnesses"]["rad_bin"] = flaky.display().to_string().into();
+    });
+    let config = dispatch::config::load(&path).unwrap();
+    let rad = rad(&world, &config);
+
+    let error = LedgerGit::open_or_create(&config, &rad)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("refused"), "{error}");
+    let rid = rad.repository_id(&world.ledger()).unwrap();
+    assert_eq!(world.forge.repository(&rid).unwrap().delegates, [DID]);
+
+    let (git, _) = LedgerGit::open_or_create(&config, &rad).unwrap();
+    assert_eq!(git.rid().unwrap(), rid);
+    assert_eq!(
+        world.forge.repository(&rid).unwrap().delegates,
+        [DID, OPERATOR_DID]
+    );
+    LedgerGit::open_or_create(&config, &rad).unwrap();
+    let updates = world
+        .rad_calls()
+        .iter()
+        .filter(|call| call[0] == "id")
+        .count();
+    // The refused call never reached the fake; a ledger with both delegates
+    // is left alone.
+    assert_eq!(updates, 1);
+}
+
+#[test]
 fn a_configured_rid_is_cloned_when_there_is_no_checkout() {
     let world = World::new();
     let (first, _, _) = founded(&world);

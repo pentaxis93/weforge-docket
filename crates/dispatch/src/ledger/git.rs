@@ -65,22 +65,21 @@ impl LedgerGit {
                 None => git.found(config)?,
             }
         }
+        git.ensure_operator_delegate(&config.ledger.operator_did)?;
         let ledger = Ledger::open(&clone)?;
         Ok((git, ledger))
     }
 
     /// Makes the checkout, commits its first files and makes it a Radicle
-    /// repository with the operator beside the loop as a delegate. A checkout
-    /// that could not be made a Radicle repository is removed, so the next run
-    /// founds the ledger again.
+    /// repository. A checkout that could not be made a Radicle repository is
+    /// removed, so the next run founds the ledger again.
     fn found(&self, config: &Config) -> Result<()> {
-        let rid = self.found_checkout(config).inspect_err(|_| {
+        self.found_checkout(config).inspect_err(|_| {
             let _ = fs::remove_dir_all(&self.clone);
-        })?;
-        self.rad.add_delegate(&rid, &config.ledger.operator_did)
+        })
     }
 
-    fn found_checkout(&self, config: &Config) -> Result<String> {
+    fn found_checkout(&self, config: &Config) -> Result<()> {
         fs::create_dir_all(&self.clone)
             .context(|| format!("cannot create {}", self.clone.display()))?;
         self.run(&["init", "--quiet", "-b", BRANCH])?;
@@ -88,7 +87,24 @@ impl LedgerGit {
         ledger.write_readme(&readme_text(LOOP_NAME, ""))?;
         ledger.write_index("# The dispatch ledger\n\nNo run has completed yet.\n")?;
         self.commit_all("Found the dispatch ledger")?;
-        self.rad.init_repository(&self.clone, &config.ledger.name)
+        self.rad
+            .init_repository(&self.clone, &config.ledger.name)
+            .map(drop)
+    }
+
+    /// Adds the operator to the ledger's delegates when they are not there, so
+    /// a run that stopped after founding the ledger is completed by the next.
+    fn ensure_operator_delegate(&self, operator_did: &str) -> Result<()> {
+        let rid = self.rid()?;
+        if self
+            .rad
+            .delegates(&rid)?
+            .iter()
+            .any(|did| did == operator_did)
+        {
+            return Ok(());
+        }
+        self.rad.add_delegate(&rid, operator_did)
     }
 
     /// The ledger's RID.
