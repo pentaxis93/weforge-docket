@@ -112,6 +112,10 @@ fn a_patch_parses_its_revisions_reviews_and_merge() {
         "Name the commit a build came from in every program's version"
     );
     assert_eq!(patch.target, "delegates");
+    assert_eq!(
+        patch.author,
+        "did:key:z6Mkj8Xj5E73628Jhxv2JgTkhWqPod7LNqZsiw9JP5kC6JBD"
+    );
     let merged = "cef2119a74c2d305928a1f82bab61bfb189c7483";
     let commit = "19141ed3137f538fad74fa9e8b4f41846525f917";
     assert_eq!(

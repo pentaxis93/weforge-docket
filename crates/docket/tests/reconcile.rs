@@ -140,6 +140,35 @@ impl Setup {
             .expect("the record exists")
     }
 
+    /// The record of `issue` as the Reconcile stage of `date` committed it,
+    /// before the Execute stage carries a routine record further.
+    fn reconciled(&self, issue: &str, date: Date) -> TriageRecord {
+        let ledger = self.ledger.root();
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("-C")
+                .arg(ledger)
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .expect("git runs");
+            assert!(output.status.success(), "{}", text(&output.stderr));
+            text(&output.stdout)
+        };
+        let subject = format!("Record the reconcile stage of {}", day(date));
+        let commit = git(&["log", "--format=%H", "--fixed-strings", "--grep", &subject]);
+        let commit = commit.lines().next().expect("the stage was committed");
+        let path = self
+            .ledger
+            .triage_path(WEFORGE_RID, issue)
+            .expect("the record has a path");
+        let relative = path
+            .strip_prefix(ledger)
+            .expect("the record is in the ledger");
+        let shown = git(&["show", &format!("{commit}:{}", relative.display())]);
+        serde_json::from_str(&shown).expect("the record parses")
+    }
+
     fn escalation(&self, id: &str) -> Escalation {
         self.ledger
             .escalation(id)
@@ -472,7 +501,7 @@ fn a_routine_answer_makes_the_issue_routine_and_marks_the_escalation_answered() 
 
     s.run(today);
 
-    let record = s.record(&issue);
+    let record = s.reconciled(&issue, today);
     assert_eq!(
         record.outcome,
         Some(Outcome::Routine {
@@ -542,18 +571,24 @@ fn an_answer_to_an_answered_escalation_is_ignored() {
         "decision: close\n\nOn second thought, no.\n",
     );
 
-    s.run(s.today());
+    let today = s.today();
+    s.run(today);
 
     assert_eq!(s.escalation("esc-20261020-1"), answered);
-    assert_eq!(s.record(&issue), record);
+    assert_eq!(s.reconciled(&issue, today), record);
     assert!(
         s.ledger
             .root()
             .join("escalations/esc-20261020-1/answer-2.md")
             .is_file()
     );
+    // The close is not applied: nothing comments on the issue or changes
+    // its state.
     assert!(
-        !s.world.rad_calls().iter().any(|call| call[0] == "issue"),
+        !s.world
+            .rad_calls()
+            .iter()
+            .any(|call| call[0] == "issue" && (call[1] == "comment" || call[1] == "state")),
         "{:?}",
         s.world.rad_calls()
     );
@@ -612,7 +647,7 @@ fn an_operation_by_another_identity_invalidates_the_triage() {
     );
     assert_eq!(record.writes, before.writes);
     assert_eq!(record.follow_ups, before.follow_ups);
-    assert_eq!(s.record(&unchanged), kept);
+    assert_eq!(s.reconciled(&unchanged, today), kept);
 
     // An open issue with no record gets one for Triage.
     let stub = s.record(&fresh);

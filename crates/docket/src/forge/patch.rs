@@ -44,6 +44,8 @@ pub struct Revision {
 pub struct PatchState {
     pub id: String,
     pub title: String,
+    /// The `did:key:` identifier that opened the patch.
+    pub author: String,
     pub status: PatchStatus,
     pub target: String,
     /// Oldest first.
@@ -53,6 +55,7 @@ pub struct PatchState {
 #[derive(Deserialize)]
 struct RawPatch {
     title: String,
+    author: RawAuthor,
     state: RawState,
     target: String,
     revisions: BTreeMap<String, RawRevision>,
@@ -150,6 +153,7 @@ impl PatchState {
         Ok(PatchState {
             id: id.to_string(),
             title: raw.title,
+            author: did(&raw.author.id),
             status,
             target: raw.target,
             revisions,

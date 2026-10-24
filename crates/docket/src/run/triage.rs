@@ -683,7 +683,7 @@ fn add_worktree(clone: &Path, path: &Path, target: &str) -> Result<()> {
 
 /// Removes the worktree at `path`, when there is one, with whatever the
 /// worker left in it.
-fn remove_worktree(clone: &Path, path: &Path) -> Result<()> {
+pub(super) fn remove_worktree(clone: &Path, path: &Path) -> Result<()> {
     if path.exists() {
         let removed = git(
             clone,
@@ -701,7 +701,7 @@ fn remove_worktree(clone: &Path, path: &Path) -> Result<()> {
     git(clone, &["worktree".as_ref(), "prune".as_ref()])
 }
 
-fn git(clone: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
+pub(super) fn git(clone: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
     let output = Command::new("git")
         .arg("-C")
         .arg(clone)
@@ -723,13 +723,13 @@ fn git(clone: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
     Ok(())
 }
 
-fn date(r: &Run) -> Result<String> {
+pub(super) fn date(r: &Run) -> Result<String> {
     r.date
         .format(DATE_FORMAT)
         .map_err(|error| Error::new(error.to_string()))
 }
 
 /// The first seven characters of an id, as the briefing shows it.
-fn short(id: &str) -> &str {
+pub(super) fn short(id: &str) -> &str {
     id.get(..7).unwrap_or(id)
 }

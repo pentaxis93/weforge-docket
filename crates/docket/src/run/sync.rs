@@ -81,7 +81,7 @@ pub fn noted_open_issues(journal: &RunJournal, name: &str) -> Option<Vec<String>
 }
 
 /// `git fetch rad` in the clone, as the loop.
-fn fetch_remote(r: &Run, clone: &Path) -> Result<()> {
+pub(super) fn fetch_remote(r: &Run, clone: &Path) -> Result<()> {
     let output = Command::new("git")
         .arg("-C")
         .arg(clone)

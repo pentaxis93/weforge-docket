@@ -4,8 +4,11 @@
 
 pub mod answers;
 pub mod brief;
+pub mod checks;
 pub mod clock;
+pub mod execute;
 pub mod lock;
+pub mod merge;
 pub mod reconcile;
 pub mod revisit;
 pub mod sync;
@@ -216,11 +219,9 @@ impl Run {
                 Stage::Triage => {
                     self.guarded(stage, |run| run.launching_stage(stage, triage::run))?;
                 }
-                Stage::Execute => self.guarded(stage, |run| {
-                    run.launching_stage(stage, |run| {
-                        run.finish_stage(stage, vec![NOTHING_TO_DO.to_string()])
-                    })
-                })?,
+                Stage::Execute => {
+                    self.guarded(stage, |run| run.launching_stage(stage, execute::run))?;
+                }
                 Stage::Brief => {
                     if let Some(reason) = brief::run(self)? {
                         eprintln!("docket: {reason}");
@@ -267,8 +268,6 @@ impl Run {
         work(self)
     }
 }
-
-const NOTHING_TO_DO: &str = "nothing to do";
 
 /// Prints the configuration and work paths, the ledger's RID, the last run
 /// and whether a run holds the lock. Reads only; a work area with no ledger

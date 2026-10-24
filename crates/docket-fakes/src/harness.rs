@@ -6,7 +6,7 @@
 //! <state>/plan.json         role -> [launch, …], each launch [action, …]
 //! <state>/counts.json       role -> launches consumed so far
 //! <state>/journal.jsonl     one line per launch: program, argv, prompt, cwd, pid
-//! <state>/actions.jsonl     each `rad` and `push_ref` action's exit status and stderr
+//! <state>/actions.jsonl     each `git`, `rad` and `push_ref` action's exit status and stderr
 //! <state>/tool-calls.jsonl  each tool call and its answer
 //! ```
 //!
@@ -193,6 +193,17 @@ impl Worker<'_> {
         } else if let Some(name) = action["push_ref"].as_str() {
             let output = git(&["push", "--quiet", "rad", &format!("HEAD:{name}")])?;
             self.journal_action(&json!({"push_ref": name}), &output)?;
+        } else if let Some(words) = action["git"].as_array() {
+            let words: Vec<&str> = words.iter().filter_map(Value::as_str).collect();
+            let output = git(&words)?;
+            self.journal_action(&json!({"git": words}), &output)?;
+            if !output.status.success() {
+                return Err(format!(
+                    "git {} failed: {}",
+                    words.join(" "),
+                    String::from_utf8_lossy(&output.stderr).trim()
+                ));
+            }
         } else if let Some(words) = action["rad"].as_array() {
             let words: Vec<&str> = words.iter().filter_map(Value::as_str).collect();
             let output = Command::new("rad")
