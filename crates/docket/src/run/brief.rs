@@ -333,7 +333,10 @@ fn served(repository: &Repository, journal: &RunJournal, records: &[TriageRecord
     let mine = || records.iter().filter(|record| record.rid == repository.rid);
     let open = super::sync::noted_open_issues(journal, &repository.name).map_or_else(
         || "open issues unknown".to_string(),
-        |open| format!("{} open issues", open.len()),
+        |open| match open.len() {
+            1 => "1 open issue".to_string(),
+            count => format!("{count} open issues"),
+        },
     );
     let triaged = mine()
         .filter(|record| record.outcome.is_some() && record.judged_at >= journal.started_at)

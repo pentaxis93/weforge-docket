@@ -357,7 +357,7 @@ mod tests {
     fn every_other_path_must_be_absolute_too() {
         for (from, key) in [
             ("/var/lib/docket/radicle", "identity.rad_home"),
-            ("/usr/local/bin/rad", "harnesses.rad_bin"),
+            ("/opt/radicle/bin/rad", "harnesses.rad_bin"),
             ("/var/lib/docket/method", "harnesses.method_checkout"),
         ] {
             let e = refusal(&with(from, "relative"));
@@ -366,17 +366,10 @@ mod tests {
                 "{e}"
             );
         }
-        let sock = with(
-            "alias = \"docket\"",
-            "alias = \"docket\"\nssh_auth_sock = \"sock\"",
-        );
+        let sock = with("/run/docket/agent.sock", "sock");
         assert!(refusal(&sock).contains("identity.ssh_auth_sock must be an absolute path"));
-        let sock = with(
-            "alias = \"docket\"",
-            "alias = \"docket\"\nssh_auth_sock = \"/run/docket/agent.sock\"",
-        );
         assert_eq!(
-            parse(&sock).unwrap().identity.ssh_auth_sock,
+            parse(&example()).unwrap().identity.ssh_auth_sock,
             Some(PathBuf::from("/run/docket/agent.sock"))
         );
     }

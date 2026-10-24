@@ -5,8 +5,8 @@ binary, which triages `weforge`'s open issues, launches workers to implement
 the routine ones as patches, keeps its ledger in a Radicle repository and
 renders the morning briefing. The
 [design](docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
-governs what it does and the
-[plan](docs/superpowers/plans/2026-10-24-issue-loop.md) how it is built.
+governs what it does. [docs/operations.md](docs/operations.md) covers running
+the works: deploying it, reading its briefing, answering its escalations.
 
 Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` from the repository root, with `CARGO_BUILD_JOBS=2` and a
@@ -18,8 +18,9 @@ knows nothing of its history: state what is here and what it does. Commit
 subjects are imperative sentences without a prefix; test names are sentences
 in snake_case.
 
-`crates/agent-launch` is Gazette's launcher, copied whole. Change it only by
-copying Gazette's again.
+`crates/agent-launch`'s source is Gazette's launcher, copied whole, and its
+manifest keeps Gazette's own lint table rather than the workspace's. Change it
+only by copying Gazette's again.
 
 ## WeForge Method
 

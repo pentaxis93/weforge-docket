@@ -722,6 +722,20 @@ fn brief_rerenders_the_same_text_from_the_ledger() {
 }
 
 #[test]
+fn a_single_open_issue_is_counted_in_the_singular() {
+    let s = setup();
+    let mut night = journal(date!(2026 - 10 - 24));
+    night.stages[0].notes = vec![format!("weforge: open issues {ISSUE}")];
+
+    let briefing = s.render(&night, None);
+
+    assert!(
+        briefing.contains("Served: weforge (1 open issue, 0 triaged this run, 0 deferred)."),
+        "{briefing}"
+    );
+}
+
+#[test]
 fn a_judgment_dated_before_the_filing_counts_as_no_wait() {
     let s = setup();
     let today = date!(2026 - 10 - 24);

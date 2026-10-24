@@ -1,13 +1,18 @@
 # Replace the placeholders with this host's absolute paths and public IDs.
+# docs/operations.md describes every key.
 format_version = 1
 
 [identity]
+# The loop's own Radicle home, holding its key.
 rad_home = "/var/lib/docket/radicle"
 # A placeholder of valid form: the loop's key does not exist yet.
 did = "did:key:z6MkReplaceWithTheLoopsPublicKey"
 alias = "docket"
+# The ssh-agent socket holding the loop's key, which signs the ledger's commits.
+ssh_auth_sock = "/run/docket/agent.sock"
 
 [work]
+# Holds the ledger checkout, the clones, the worktrees and the run sessions.
 path = "/var/lib/docket/work"
 
 # Leave out `rid` and the works creates the ledger on its first run.
@@ -25,13 +30,16 @@ size_bound = 400
 deferral_age_days = 90
 
 [harnesses]
-rad_bin = "/usr/local/bin/rad"
+# The real rad, outside every PATH a shell profile adds: workers reach rad
+# through the works' shim only.
+rad_bin = "/opt/radicle/bin/rad"
 method_checkout = "/var/lib/docket/method"
 
 [[repositories]]
 name = "weforge"
 rid = "rad:zyT4ocmuv2yx1aT2B9CQVwtVoFzr"
 target = "main"
+# A change touching one of these paths is escalated, never merged.
 escalate_paths = [
   "contracts/",
   "**/Cargo.toml",
@@ -43,6 +51,7 @@ escalate_paths = [
   "xtask/",
   ".claude/",
 ]
+# Run in order on the reviewed head before the works merges it.
 checks = [
   ["cargo", "fmt", "--check"],
   ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
