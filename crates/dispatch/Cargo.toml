@@ -1,0 +1,30 @@
+[package]
+name = "dispatch"
+version = "0.1.0"
+description = "The works of WeForge's nightly issue loop"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "dispatch"
+path = "src/main.rs"
+
+[dependencies]
+agent-launch.workspace = true
+clap.workspace = true
+libc.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+signal-hook.workspace = true
+thiserror.workspace = true
+time.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

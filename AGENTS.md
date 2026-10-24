@@ -1,0 +1,28 @@
+# Project instructions
+
+This repository is the works of WeForge's nightly issue loop: the `dispatch`
+binary, which triages `weforge`'s open issues, launches workers to implement
+the routine ones as patches, keeps its ledger in a Radicle repository and
+renders the morning briefing. The
+[design](docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
+governs what it does and the
+[plan](docs/superpowers/plans/2026-10-24-issue-loop.md) how it is built.
+
+Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
+`cargo test` from the repository root, with `CARGO_BUILD_JOBS=2` and a
+`CARGO_TARGET_DIR` outside the worktree.
+Deliver Radicle patches to `main`.
+
+Repository text and commit messages describe the current work for a reader who
+knows nothing of its history: state what is here and what it does. Commit
+subjects are imperative sentences without a prefix; test names are sentences
+in snake_case.
+
+`crates/agent-launch` is Gazette's launcher, copied whole. Change it only by
+copying Gazette's again.
+
+## WeForge Method
+
+This project works under WeForge Method. Before acting on a request, use the
+`weforge:method` skill (`/weforge:method` in Claude Code, `$weforge:method` in
+Codex) and follow what it gives you.

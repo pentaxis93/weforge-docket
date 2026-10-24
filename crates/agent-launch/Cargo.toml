@@ -1,0 +1,25 @@
+[package]
+name = "agent-launch"
+version = "0.1.0"
+description = "Launch one agent process, gated on its saved identity, and recover knowledge of it after a crash"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "agent-launch-gate"
+path = "src/bin/agent-launch-gate.rs"
+test = false
+
+[dependencies]
+libc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+signal-hook.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints.rust]
+unsafe_code = "deny"
