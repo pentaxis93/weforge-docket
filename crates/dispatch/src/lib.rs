@@ -5,5 +5,6 @@ pub mod cli;
 pub mod config;
 pub mod doctrine;
 pub mod error;
+pub mod forge;
 pub mod json;
 pub mod ledger;
