@@ -7,6 +7,7 @@ use super::sync;
 use crate::error::{Context, Error, Result};
 use crate::forge::{IssueState, PatchStatus};
 use crate::ledger::records::{DATE_FORMAT, Revisit};
+use crate::process;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use time::Date;
@@ -173,14 +174,16 @@ fn served_clone(r: &Run, rid: &str) -> Result<(PathBuf, String)> {
 }
 
 fn git(clone: &std::path::Path, args: &[&str]) -> Result<Output> {
-    Command::new("git")
-        .arg("-C")
-        .arg(clone)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .stdin(Stdio::null())
-        .output()
-        .context(|| format!("cannot run git in {}", clone.display()))
+    process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null()),
+        process::git_limit(args),
+    )
+    .context(|| format!("cannot run git in {}", clone.display()))
 }
 
 fn failure(clone: &std::path::Path, command: &str, output: &Output) -> Error {

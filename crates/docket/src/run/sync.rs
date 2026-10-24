@@ -6,6 +6,7 @@ use crate::config::{Config, Repository};
 use crate::error::{Context, Error, Result};
 use crate::forge::IssueState;
 use crate::ledger::records::{RunJournal, Stage};
+use crate::process;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -82,16 +83,18 @@ pub fn noted_open_issues(journal: &RunJournal, name: &str) -> Option<Vec<String>
 
 /// `git fetch rad` in the clone, as the loop.
 pub(super) fn fetch_remote(r: &Run, clone: &Path) -> Result<()> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(clone)
-        .args(["fetch", "--quiet", "rad"])
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("RAD_HOME", &r.rad.rad_home)
-        .envs(r.rad.env.iter().map(|(name, value)| (name, value)))
-        .stdin(Stdio::null())
-        .output()
-        .context(|| format!("cannot run git in {}", clone.display()))?;
+    let output = process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(["fetch", "--quiet", "rad"])
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("RAD_HOME", &r.rad.rad_home)
+            .envs(r.rad.env.iter().map(|(name, value)| (name, value)))
+            .stdin(Stdio::null()),
+        process::NETWORK,
+    )
+    .context(|| format!("cannot run git in {}", clone.display()))?;
     if !output.status.success() {
         return Err(Error::new(format!(
             "git fetch rad in {} failed ({}): {}",

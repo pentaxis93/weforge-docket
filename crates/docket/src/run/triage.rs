@@ -14,6 +14,7 @@ use crate::ledger::records::{
     DATE_FORMAT, Escalation, EscalationStatus, FORMAT_VERSION, Invalidation, Outcome, PriorOutcome,
     RecordStatus, Stage, TriageRecord, WriteKind,
 };
+use crate::process;
 use crate::tools::bound::{self, Permit};
 use crate::tools::session::{self, Session};
 use serde::Serialize;
@@ -705,14 +706,16 @@ pub(super) fn remove_worktree(clone: &Path, path: &Path) -> Result<()> {
 }
 
 pub(super) fn git(clone: &Path, args: &[&std::ffi::OsStr]) -> Result<()> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(clone)
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .stdin(Stdio::null())
-        .output()
-        .context(|| format!("cannot run git in {}", clone.display()))?;
+    let output = process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null()),
+        process::LOCAL,
+    )
+    .context(|| format!("cannot run git in {}", clone.display()))?;
     if !output.status.success() {
         let words: Vec<_> = args.iter().map(|word| word.to_string_lossy()).collect();
         return Err(Error::new(format!(

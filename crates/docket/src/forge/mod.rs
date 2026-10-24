@@ -7,7 +7,7 @@ pub mod rad;
 
 pub use issue::{Comment, Issue, IssueHistory, IssueState, Op};
 pub use patch::{PatchState, PatchStatus, Review, Revision, Verdict};
-pub use rad::Rad;
+pub use rad::{Limits, Rad};
 
 use crate::error::{Context, Result};
 use time::OffsetDateTime;

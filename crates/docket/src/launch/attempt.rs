@@ -8,6 +8,7 @@ use crate::catalog::Harness;
 use crate::error::{Context, Error, Result};
 use crate::json;
 use crate::ledger::records::ServedModel;
+use crate::process;
 use crate::tools::session;
 use agent_launch::{ExitFacts, Interrupt, LaunchError, LaunchSpec};
 use std::collections::BTreeSet;
@@ -208,17 +209,19 @@ pub(super) fn last_message(dir: &Path, harness: Harness, stdout_jsonl: &str) -> 
 ///
 /// Fails when Git cannot name the directories or a lock cannot be removed.
 pub fn clear_stale_git_locks(worktree: &Path) -> Result<Vec<PathBuf>> {
-    let output = std::process::Command::new("git")
-        .arg("-C")
-        .arg(worktree)
-        .args([
-            "rev-parse",
-            "--path-format=absolute",
-            "--git-dir",
-            "--git-common-dir",
-        ])
-        .output()
-        .context(|| format!("cannot run git in {}", worktree.display()))?;
+    let output = process::output(
+        std::process::Command::new("git")
+            .arg("-C")
+            .arg(worktree)
+            .args([
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-dir",
+                "--git-common-dir",
+            ]),
+        process::LOCAL,
+    )
+    .context(|| format!("cannot run git in {}", worktree.display()))?;
     if !output.status.success() {
         return Err(Error::new(format!(
             "cannot find the Git directories of {}: {}",

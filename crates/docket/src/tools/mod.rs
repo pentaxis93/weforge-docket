@@ -9,7 +9,7 @@ pub mod protocol;
 pub mod session;
 
 use crate::error::{Context, Error, Result};
-use crate::forge::{IssueState, Rad};
+use crate::forge::{IssueState, Limits, Rad};
 use crate::json;
 use crate::ledger::Ledger;
 use crate::ledger::records::{
@@ -76,6 +76,7 @@ impl Server {
             bin: session.rad_bin.clone(),
             rad_home: session.rad_home.clone(),
             env: Vec::new(),
+            limits: Limits::default(),
         };
         let path = session_dir.join(LOG);
         let log = OpenOptions::new()

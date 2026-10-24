@@ -3,11 +3,14 @@
 
 mod support;
 
-use docket::forge::{Issue, IssueHistory, IssueState, PatchState, PatchStatus, Rad, Verdict};
+use docket::forge::{
+    Issue, IssueHistory, IssueState, Limits, PatchState, PatchStatus, Rad, Verdict,
+};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+use std::time::{Duration, Instant};
 use support::{DID, World};
 
 const BABBIE: &str = "did:key:z6Mkj8Xj5E73628Jhxv2JgTkhWqPod7LNqZsiw9JP5kC6JBD";
@@ -413,4 +416,42 @@ fn a_failing_rad_call_carries_the_error_rad_prints_and_its_arguments() {
     };
     let error = missing.self_did().unwrap_err().to_string();
     assert!(error.starts_with("cannot run "), "{error}");
+}
+
+#[test]
+fn a_rad_call_past_its_limit_is_killed_and_fails_naming_the_command() {
+    let world = World::new();
+    let rad = rad(&world);
+    let mut env = rad.env.clone();
+    env.push(("DOCKET_TEST_RAD".into(), world.bin.join("rad").into()));
+    // The private PATH holds no sleep; the shell spins instead.
+    env.push((
+        "DOCKET_TEST_PRELUDE".into(),
+        "[ \"$1\" = cob ] && while :; do :; done".into(),
+    ));
+    let hanging = Rad {
+        bin: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted"),
+        rad_home: rad.rad_home.clone(),
+        env,
+        limits: Limits {
+            network: Duration::from_secs(2),
+            local: Duration::from_secs(2),
+        },
+    };
+    assert_eq!(hanging.self_did().unwrap(), DID, "other calls still pass");
+
+    let started = Instant::now();
+    let error = hanging
+        .issue_ids(world.weforge_rid())
+        .unwrap_err()
+        .to_string();
+
+    assert!(started.elapsed() < Duration::from_secs(15), "{error}");
+    assert!(
+        error.contains(&format!(
+            "cob list --repo {} --type xyz.radicle.issue` did not finish within 2 seconds and was killed",
+            world.weforge_rid()
+        )),
+        "{error}"
+    );
 }

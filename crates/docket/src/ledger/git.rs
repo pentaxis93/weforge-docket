@@ -7,6 +7,7 @@ use crate::config::Config;
 use crate::error::{Context, Error, Result};
 use crate::forge::Rad;
 use crate::launch::guards::UNGUARDED_HOOKS;
+use crate::process;
 use std::fs;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
@@ -260,8 +261,7 @@ impl LedgerGit {
     }
 
     fn output(&self, args: &[&str]) -> Result<Output> {
-        self.command(args)
-            .output()
+        process::output(&mut self.command(args), process::git_limit(args))
             .context(|| format!("cannot run git in {}", self.clone.display()))
     }
 

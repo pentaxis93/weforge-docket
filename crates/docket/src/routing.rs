@@ -3,6 +3,7 @@
 
 use crate::config::Repository;
 use crate::error::{Context, Error, Result};
+use crate::process;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::process::Command;
@@ -60,13 +61,15 @@ impl Routing {
     ///
     /// Fails when Git cannot produce the diff or its output is malformed.
     pub fn check(&self, clone: &Path, base: &str, head: &str) -> Result<Verdict> {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(clone)
-            .args(["-c", "core.quotePath=false"])
-            .args(["diff", "--numstat", "-z", "--no-renames", base, head])
-            .output()
-            .context(|| format!("cannot run git in {}", clone.display()))?;
+        let output = process::output(
+            Command::new("git")
+                .arg("-C")
+                .arg(clone)
+                .args(["-c", "core.quotePath=false"])
+                .args(["diff", "--numstat", "-z", "--no-renames", base, head]),
+            process::LOCAL,
+        )
+        .context(|| format!("cannot run git in {}", clone.display()))?;
         if !output.status.success() {
             return Err(Error::new(format!(
                 "git diff {base} {head} in {}: {}",

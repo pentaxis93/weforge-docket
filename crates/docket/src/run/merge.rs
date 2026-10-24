@@ -5,6 +5,7 @@
 use crate::error::{Context, Error, Result};
 use crate::forge::{PatchStatus, Rad};
 use crate::launch::guards::UNGUARDED_HOOKS;
+use crate::process;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -114,18 +115,20 @@ fn contains(rad: &Rad, clone: &Path, head: &str, commit: &str) -> Result<bool> {
 
 /// Git in `clone` as the loop, with the workers' hooks out of the way.
 fn output(rad: &Rad, clone: &Path, args: &[&str]) -> Result<Output> {
-    Command::new("git")
-        .arg("-C")
-        .arg(clone)
-        .arg("-c")
-        .arg(format!("core.hooksPath={UNGUARDED_HOOKS}"))
-        .args(args)
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .env("RAD_HOME", &rad.rad_home)
-        .envs(rad.env.iter().map(|(name, value)| (name, value)))
-        .stdin(Stdio::null())
-        .output()
-        .context(|| format!("cannot run git in {}", clone.display()))
+    process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .arg("-c")
+            .arg(format!("core.hooksPath={UNGUARDED_HOOKS}"))
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("RAD_HOME", &rad.rad_home)
+            .envs(rad.env.iter().map(|(name, value)| (name, value)))
+            .stdin(Stdio::null()),
+        process::git_limit(args),
+    )
+    .context(|| format!("cannot run git in {}", clone.display()))
 }
 
 fn run(rad: &Rad, clone: &Path, args: &[&str]) -> Result<String> {

@@ -3,6 +3,7 @@
 
 use crate::config::Repository;
 use crate::error::{Context, Result};
+use crate::process;
 use std::io::Read;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
@@ -160,15 +161,7 @@ fn run_one(
 /// asked to signal the group; when it cannot be run, the leader alone is
 /// killed.
 fn stop_group(child: &mut std::process::Child) {
-    let group = format!("-{}", child.id());
-    let killed = Command::new("kill")
-        .args(["-KILL", "--", &group])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
-    if !killed {
+    if !process::kill_group(child.id()) {
         let _ = child.kill();
     }
     let _ = child.wait();

@@ -4,22 +4,43 @@ use super::issue::{Issue, IssueHistory, IssueState};
 use super::patch::PatchState;
 use crate::config::Config;
 use crate::error::{Context, Error, Result};
+use crate::process;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 const ISSUE: &str = "xyz.radicle.issue";
 const PATCH: &str = "xyz.radicle.patch";
 
 /// Runs `rad` as the loop's identity. Each call sets `RAD_HOME`, captures the
 /// output and, when `rad` exits non-zero, fails with its arguments, stderr and
-/// stdout, where rad prints its errors.
+/// stdout, where rad prints its errors. A call still running at its limit is
+/// killed and fails.
 #[derive(Clone, Debug)]
 pub struct Rad {
     pub bin: PathBuf,
     pub rad_home: PathBuf,
     /// Variables set on every call, after the ones `rad` needs.
     pub env: Vec<(OsString, OsString)>,
+    pub limits: Limits,
+}
+
+/// How long a `rad` call may run: `sync` and `clone` reach the network, and
+/// every other call works on this host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Limits {
+    pub network: Duration,
+    pub local: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Limits {
+        Limits {
+            network: process::NETWORK,
+            local: process::LOCAL,
+        }
+    }
 }
 
 impl Rad {
@@ -36,6 +57,7 @@ impl Rad {
             bin: config.harnesses.rad_bin.clone(),
             rad_home: config.identity.rad_home.clone(),
             env,
+            limits: Limits::default(),
         }
     }
 
@@ -44,13 +66,19 @@ impl Rad {
             let words: Vec<_> = args.iter().map(|word| word.to_string_lossy()).collect();
             format!("rad {}", words.join(" "))
         };
-        let output = Command::new(&self.bin)
-            .args(args)
-            .env("RAD_HOME", &self.rad_home)
-            .envs(self.env.iter().map(|(name, value)| (name, value)))
-            .stdin(Stdio::null())
-            .output()
-            .context(|| format!("cannot run {}", self.bin.display()))?;
+        let limit = match args.first().and_then(|word| word.to_str()) {
+            Some("sync" | "clone") => self.limits.network,
+            _ => self.limits.local,
+        };
+        let output = process::output(
+            Command::new(&self.bin)
+                .args(args)
+                .env("RAD_HOME", &self.rad_home)
+                .envs(self.env.iter().map(|(name, value)| (name, value)))
+                .stdin(Stdio::null()),
+            limit,
+        )
+        .context(|| format!("cannot run {}", self.bin.display()))?;
         if !output.status.success() {
             // rad reports its errors on stdout and some tools it runs on stderr.
             let reasons: Vec<_> = [&output.stderr, &output.stdout]

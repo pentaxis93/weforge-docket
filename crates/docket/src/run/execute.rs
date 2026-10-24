@@ -19,6 +19,7 @@ use crate::ledger::records::{
     Completion, Escalation, EscalationStatus, Execution, FORMAT_VERSION, Invalidation, Outcome,
     PriorOutcome, RecordStatus, ShipLaunch, Stage, Step, TriageRecord, WriteKind,
 };
+use crate::process;
 use crate::routing::{self, Routing};
 use crate::tools::args::{ResolveIssue, WorkResult};
 use crate::tools::session::{self, Session};
@@ -1360,14 +1361,16 @@ fn discard(clone: &Path, path: &Path, branch: &str) -> Result<()> {
 
 /// The merge base of two commits in `clone`.
 fn merge_base(clone: &Path, one: &str, other: &str) -> Result<String> {
-    let output = Command::new("git")
-        .arg("-C")
-        .arg(clone)
-        .args(["merge-base", one, other])
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .stdin(Stdio::null())
-        .output()
-        .context(|| format!("cannot run git in {}", clone.display()))?;
+    let output = process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(["merge-base", one, other])
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null()),
+        process::LOCAL,
+    )
+    .context(|| format!("cannot run git in {}", clone.display()))?;
     if !output.status.success() {
         return Err(Error::new(format!(
             "git merge-base {one} {other} in {} failed ({}): {}",
@@ -1380,18 +1383,18 @@ fn merge_base(clone: &Path, one: &str, other: &str) -> Result<String> {
 }
 
 fn branch_exists(clone: &Path, branch: &str) -> Result<bool> {
-    let status = Command::new("git")
-        .arg("-C")
-        .arg(clone)
-        .args(["rev-parse", "--verify", "--quiet"])
-        .arg(format!("refs/heads/{branch}"))
-        .env("GIT_CONFIG_NOSYSTEM", "1")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .context(|| format!("cannot run git in {}", clone.display()))?;
-    Ok(status.success())
+    let output = process::output(
+        Command::new("git")
+            .arg("-C")
+            .arg(clone)
+            .args(["rev-parse", "--verify", "--quiet"])
+            .arg(format!("refs/heads/{branch}"))
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .stdin(Stdio::null()),
+        process::LOCAL,
+    )
+    .context(|| format!("cannot run git in {}", clone.display()))?;
+    Ok(output.status.success())
 }
 
 fn remove_file(path: &Path) -> Result<()> {

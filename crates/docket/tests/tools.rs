@@ -606,6 +606,7 @@ fn scripted_rad(world: &World, rad: &Rad, prelude: &str) -> Rad {
         bin: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted"),
         rad_home: rad.rad_home.clone(),
         env,
+        limits: rad.limits,
     }
 }
 

@@ -5,6 +5,7 @@
 //! any push but a patch's.
 
 use crate::error::{Context, Error, Result};
+use crate::process;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -154,13 +155,15 @@ impl Guards {
     ///
     /// Returns Git's failure.
     pub fn arm(&self, clone: &Path) -> Result<()> {
-        let output = Command::new("git")
-            .arg("-C")
-            .arg(clone)
-            .args(["config", "core.hooksPath"])
-            .arg(&self.hooks)
-            .output()
-            .context(|| format!("cannot run git to arm {}", clone.display()))?;
+        let output = process::output(
+            Command::new("git")
+                .arg("-C")
+                .arg(clone)
+                .args(["config", "core.hooksPath"])
+                .arg(&self.hooks),
+            process::LOCAL,
+        )
+        .context(|| format!("cannot run git to arm {}", clone.display()))?;
         if !output.status.success() {
             return Err(Error::new(format!(
                 "cannot arm {}: {}",
