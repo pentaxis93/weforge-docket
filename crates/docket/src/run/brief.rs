@@ -213,6 +213,13 @@ fn compose(
             let _ = writeln!(text, "{NONE}");
         }
     }
+    if !journal.environment.is_empty() {
+        let _ = write!(
+            text,
+            "\nThe works ran with these environment variables: {}.\n",
+            journal.environment.join(", ")
+        );
+    }
     Ok((text, newly_standing))
 }
 

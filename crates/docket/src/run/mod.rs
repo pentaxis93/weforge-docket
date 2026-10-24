@@ -71,7 +71,8 @@ pub struct Run {
 ///
 /// # Errors
 ///
-/// Returns a configuration or command failure, or the failure of a stage.
+/// Returns a configuration or command failure, that `rad` holds another
+/// identity than the configuration names, or the failure of a stage.
 pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8> {
     let config = config::load(config_path)?;
     let catalog = Catalog::compiled()?;
@@ -86,6 +87,7 @@ pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8> {
     let interrupt =
         Interrupt::register().context(|| "cannot watch for SIGTERM and SIGINT".to_string())?;
     let rad = Rad::new(&config);
+    same_identity(&config, &rad)?;
     let (ledger_git, ledger) = LedgerGit::open_or_create(&config, &rad)?;
     let date = date.unwrap_or_else(clock::today_utc);
     let journal = match ledger.journal(date)? {
@@ -153,6 +155,21 @@ fn held(work: &Path, since: Option<OffsetDateTime>) -> u8 {
     }
 }
 
+/// Refuses to run as another identity than the configuration names: the
+/// loop tells its own patches, reviews and writes apart by `identity.did`.
+fn same_identity(config: &Config, rad: &Rad) -> Result<()> {
+    let actual = rad.self_did()?;
+    if actual != config.identity.did {
+        return Err(Error::new(format!(
+            "identity.did is {}, but `rad self --did` under {} is {actual}; set identity.did \
+             to the loop's own DID",
+            config.identity.did,
+            config.identity.rad_home.display()
+        )));
+    }
+    Ok(())
+}
+
 /// Marks the latest run before `date` as folded into `date`'s briefing when
 /// it stopped before it briefed and no briefing carries it yet, so the
 /// briefing of `date` reports what it recorded.
@@ -171,6 +188,15 @@ fn fold_interrupted(ledger: &Ledger, date: Date) -> Result<()> {
     Ok(())
 }
 
+/// The names of the works' environment variables, sorted.
+fn environment_names() -> Vec<String> {
+    let mut names: Vec<String> = std::env::vars_os()
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 /// A journal for a run that has finished no stage.
 fn begin(config: &Config, date: Date) -> RunJournal {
     RunJournal {
@@ -185,7 +211,7 @@ fn begin(config: &Config, date: Date) -> RunJournal {
         due_deferrals: Vec::new(),
         unknown_answers: Vec::new(),
         notices: Vec::new(),
-        environment: Vec::new(),
+        environment: environment_names(),
         measurements: None,
         complete: false,
         folded_into: None,

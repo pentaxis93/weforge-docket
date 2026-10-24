@@ -329,6 +329,67 @@ fn a_run_after_an_interrupted_one_briefs_what_that_run_recorded_once() {
 }
 
 #[test]
+fn a_run_under_another_identity_than_the_configured_one_is_refused() {
+    let world = World::new();
+    let other = "did:key:z6MkSomeoneElsesIdentity";
+    let config = world.config_with(|table| {
+        table["identity"]["did"] = other.into();
+    });
+
+    let output = world
+        .docket()
+        .args(["run", "--config"])
+        .arg(&config)
+        .args(["--date", &world.today()])
+        .output()
+        .expect("docket runs");
+
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    let stderr = text(&output.stderr);
+    assert!(
+        stderr.contains(&format!("identity.did is {other}"))
+            && stderr.contains("`rad self --did` under")
+            && stderr.contains(support::DID),
+        "{stderr}"
+    );
+    assert!(!world.ledger().exists());
+}
+
+#[test]
+fn the_journal_and_briefing_name_the_works_environment_variables_without_their_values() {
+    let world = World::new();
+    let today = world.today();
+
+    assert_eq!(world.run(&today).status.code(), Some(0));
+
+    let journal = journal_file(&world, &today);
+    let names: Vec<&str> = journal["environment"]
+        .as_array()
+        .expect("a list of names")
+        .iter()
+        .map(|name| name.as_str().expect("a name"))
+        .collect();
+    let mut expected = vec![
+        "GIT_CONFIG_NOSYSTEM",
+        "HOME",
+        "PATH",
+        "SSH_AUTH_SOCK",
+        docket_fakes::FORGE,
+        docket_fakes::STATE,
+    ];
+    expected.sort_unstable();
+    assert_eq!(names, expected);
+    assert!(
+        briefing(&world, &today).contains(&format!(
+            "The works ran with these environment variables: {}.",
+            expected.join(", ")
+        )),
+        "{}",
+        briefing(&world, &today)
+    );
+}
+
+#[test]
 fn a_rerun_of_a_complete_date_changes_nothing() {
     let world = World::new();
     let today = world.today();

@@ -96,9 +96,14 @@ variable the works holds reaches every worker. Give the service exactly this:
 Name the agent socket in `identity.ssh_auth_sock`, not in the environment: the
 works hands it to the processes that sign and to each worker itself. The works
 sets `RAD_HOME` from `identity.rad_home`. Anything else in the environment, an
-API token above all, would reach every worker. systemd adds `USER` and
-`LOGNAME` for the service's account itself; they hold the account's name and
-are the only variables beyond the list that the service environment carries.
+API token above all, would reach every worker. systemd adds variables of its
+own to every service: `USER` and `LOGNAME`, which hold the account's name,
+and `INVOCATION_ID`, `SYSTEMD_EXEC_PID` and `JOURNAL_STREAM`, which name the
+service's invocation, its process and its log stream. They carry nothing
+secret and are the only variables beyond the list that the service environment
+holds. Each run records the names of the variables it holds, never their
+values, in its journal's `environment` list, and the briefing's section 6 repeats
+them.
 
 **The service `PATH` holds `kill`.** A project check that runs past its limit
 is stopped together with everything it started: the works signals the check's
@@ -199,7 +204,7 @@ network gets there.
 | --- | --- |
 | 0 | Every stage finished and nothing is unfinished, or another run holds the lock. |
 | 1 | Every stage finished, with work or launches left unfinished. The briefing says which. Also a firing that finds the lock held by a run that began more than twenty hours ago. |
-| 2 | The command failed: an unreadable or invalid configuration, a stage that failed after it was recorded, a signal, or a usage error. The message is on standard error. |
+| 2 | The command failed: an unreadable or invalid configuration, an `identity.did` that is not the DID `rad self --did` prints under `identity.rad_home`, a stage that failed after it was recorded, a signal, or a usage error. The message is on standard error. |
 | 3 | The briefing was written and committed but could not be put on the network. Standard error names the step: the fetch, the push, the announcement, or a conflict with a newer push. |
 
 After exit 3, fix what standard error names and run the day again. A conflict
@@ -400,9 +405,9 @@ use) and check, in order:
   due.
 - The profile check passes: no launch is refused with a worker shell that finds
   another `rad` than the shim.
-- The service environment is the minimal one above. Run `env` from inside the
-  service (a test unit with the production unit's settings) and compare: the
-  output holds `HOME`, `PATH`, `SHELL` and, if set, `TERM`, plus the `USER` and
-  `LOGNAME` that systemd sets for the account, and nothing else. `SHELL` must
-  name the shell the harnesses' command tools use, since the profile check
-  above runs in it.
+- The service environment is the minimal one above. Read the environment line
+  at the end of the briefing's section 6, or the journal's `environment` list,
+  and compare: it names `HOME`, `PATH`, `SHELL` and, if set, `TERM`, plus the
+  `USER`, `LOGNAME`, `INVOCATION_ID`, `SYSTEMD_EXEC_PID` and `JOURNAL_STREAM`
+  that systemd sets, and nothing else. `SHELL` must name the shell the
+  harnesses' command tools use, since the profile check above runs in it.
