@@ -388,9 +388,10 @@ fn repair_prompt(first: &str, session: &Path, unfiled: &[String]) -> String {
 /// them. Every open record judged a route and not routed since is routed,
 /// whether a worker filed the route or an operator's answer set it: a
 /// destination repository gets the issue, and this issue a comment naming it
-/// and the state closed. A clarify filed this run asks an outside author its
-/// question on the issue, and becomes an escalation for an author who is a
-/// WeForge identity. Every write to an issue passes the write bound; a
+/// and the state closed. Every open record judged a clarify and not asked
+/// since asks an outside author its question on the issue, and becomes an
+/// escalation for an author who is a WeForge identity. A write the forge
+/// could not make is therefore tried again on the next run. Every write to an issue passes the write bound; a
 /// refusal is noted.
 ///
 /// # Errors
@@ -413,8 +414,7 @@ pub fn apply_writes(r: &mut Run, repo: &Repository) -> Result<Vec<String>> {
                 route(r, repo, record)?
             }
             Some(Outcome::Clarify { .. })
-                if record.judged_at >= r.journal.started_at
-                    && !written_since_judged(&record, |kind| *kind == WriteKind::Clarified) =>
+                if !written_since_judged(&record, |kind| *kind == WriteKind::Clarified) =>
             {
                 if weforge.is_none() {
                     match weforge_identities(r) {

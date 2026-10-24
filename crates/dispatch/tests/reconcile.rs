@@ -653,12 +653,18 @@ fn the_loops_own_closing_write_does_not_invalidate_the_record() {
     assert_eq!(after_resolve.history_head, s.head(&resolved));
     // An open issue whose recorded head is followed only by the loop's own
     // operation, as when the head after a write could not be read again.
-    let kept = s.judge(
+    let mut kept = s.judge(
         &commented,
         Outcome::Clarify {
             question: "Which flag?".to_string(),
         },
     );
+    kept.writes.push(IssueWrite {
+        kind: WriteKind::Clarified,
+        at: datetime!(2026-10-20 02:00:00 UTC),
+        history_head_after: kept.history_head.clone(),
+    });
+    s.ledger.write_triage(&kept).unwrap();
     s.comment(&commented, DID, "Which flag?");
 
     s.run(s.today());

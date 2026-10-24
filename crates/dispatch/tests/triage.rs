@@ -140,6 +140,25 @@ impl Setup {
         output
     }
 
+    /// `dispatch run` for `date` with `rad` behind the scripted fixture
+    /// running `prelude` first.
+    fn run_scripted(&self, date: Date, prelude: &str) -> Output {
+        let scripted =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted");
+        let config = self.world.config_with(|table| {
+            table["harnesses"]["rad_bin"] = scripted.to_str().expect("a UTF-8 path").into();
+        });
+        self.world
+            .dispatch()
+            .env("DISPATCH_TEST_RAD", self.world.bin.join("rad"))
+            .env("DISPATCH_TEST_PRELUDE", prelude)
+            .args(["run", "--config"])
+            .arg(&config)
+            .args(["--date", &day(date)])
+            .output()
+            .expect("dispatch runs")
+    }
+
     /// Each launch of the fake harnesses so far, in order.
     fn launches(&self) -> Vec<Value> {
         self.lines("journal.jsonl")
@@ -430,6 +449,50 @@ fn a_clarify_for_an_outside_author_writes_one_question() {
 }
 
 #[test]
+fn a_clarify_whose_comment_failed_is_asked_on_the_next_run() {
+    let s = setup();
+    let issue = s.issue_by(OUTSIDE_DID, 1);
+    let question = "Which of the two output formats do you want?";
+    s.world.plan(
+        json!({"triage": [[file(&issue, &json!({"kind": "clarify", "question": question}))]]}),
+    );
+    let today = s.today();
+
+    // The forge refuses the comment: nothing is recorded, and the run lists
+    // the question as not asked.
+    let failed = s.run_scripted(
+        today,
+        "case \"$1 $2\" in \"issue comment\") echo \"✗ Error: refused for the test\"; exit 1;; esac",
+    );
+    assert_eq!(failed.status.code(), Some(1), "{}", text(&failed.stderr));
+    assert!(
+        s.rad
+            .issue(WEFORGE_RID, &issue)
+            .unwrap()
+            .comments
+            .is_empty()
+    );
+    assert!(s.record(&issue).writes.is_empty());
+    let unfinished = s.journal(today).unfinished.join("\n");
+    assert!(
+        unfinished.contains("the question was not asked")
+            && unfinished.contains("refused for the test"),
+        "{unfinished}"
+    );
+
+    // The next run asks it, once.
+    s.run(today + Duration::days(1), 0);
+    let shown = s.rad.issue(WEFORGE_RID, &issue).unwrap();
+    assert_eq!(shown.comments.len(), 1, "{:?}", shown.comments);
+    assert_eq!(shown.comments[0].body, question);
+    let record = s.record(&issue);
+    assert_eq!(record.writes.len(), 1);
+    assert_eq!(record.writes[0].kind, WriteKind::Clarified);
+    s.run(today + Duration::days(2), 0);
+    assert_eq!(s.rad.issue(WEFORGE_RID, &issue).unwrap().comments.len(), 1);
+}
+
+#[test]
 fn a_clarify_for_a_weforge_identity_becomes_an_escalation_and_writes_nothing() {
     let s = setup();
     s.world
@@ -602,6 +665,11 @@ fn the_triage_prompt_carries_the_corrections_file_and_prior_records() {
         "`release_at_least`",
         "withdrew",
         "`rad issue`, `rad id` and `rad cob` writes",
+        "read its open issues with `rad cob list --repo <rid> --type xyz.radicle.issue` and \
+         `rad cob show --repo <rid> --type xyz.radicle.issue --object <id>`",
+        "When one of them already asks for the change, file defer instead, with an \
+         `issue_solved` revisit on that issue; when you cannot tell whether one asks for it, \
+         escalate.",
     ] {
         assert!(prompt.contains(doctrine), "{doctrine}\n{prompt}");
     }
