@@ -928,3 +928,108 @@ fn a_close_answer_comments_the_reason_and_closes_the_issue_once() {
         EscalationStatus::Answered { .. }
     ));
 }
+
+#[test]
+fn a_change_to_an_escalated_issue_leaves_its_standing_escalation_alone() {
+    let s = setup();
+    let standing = s.issue(1);
+    let unreadable = s.issue(2);
+    let kept = s.escalate(&standing, "esc-20261020-1");
+    let kept_unreadable = s.escalate(&unreadable, "esc-20261020-2");
+    let mut escalation = s.escalation("esc-20261020-2");
+    escalation.status = EscalationStatus::Unreadable {
+        file: "answer-1.md".to_string(),
+        problem: "no decision line".to_string(),
+    };
+    s.ledger.write_escalation(&escalation).unwrap();
+    // The operator replies on the issues rather than in the ledger.
+    s.comment(&standing, OPERATOR_DID, "I will answer in the ledger.");
+    s.comment(&unreadable, OPERATOR_DID, "Still thinking.");
+    let today = s.today();
+
+    s.run(today);
+
+    assert_eq!(s.record(&standing), kept);
+    assert_eq!(s.record(&unreadable), kept_unreadable);
+    assert_eq!(
+        s.escalation("esc-20261020-1").status,
+        EscalationStatus::Standing
+    );
+    assert_eq!(s.escalation("esc-20261020-2"), escalation);
+}
+
+#[test]
+fn a_close_answer_to_an_issue_no_longer_open_writes_nothing_to_it() {
+    let s = setup();
+    let solved = s.issue(1);
+    let closed = s.issue(2);
+    s.escalate(&solved, "esc-20261020-1");
+    s.escalate(&closed, "esc-20261020-2");
+    s.solve(&solved, OPERATOR_DID);
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &closed,
+        OPERATOR_DID,
+        &[json!({"type": "lifecycle", "state": {"status": "closed", "reason": "other"}})],
+    );
+    for id in ["esc-20261020-1", "esc-20261020-2"] {
+        s.answer(id, "answer-1.md", "decision: close\n\nNot ours to do.\n");
+    }
+
+    s.run(s.today());
+
+    assert!(
+        !s.world.rad_calls().iter().any(|call| call[0] == "issue"),
+        "{:?}",
+        s.world.rad_calls()
+    );
+    for (issue, state, status) in [
+        (&solved, IssueState::Solved, RecordStatus::SolvedByOthers),
+        (&closed, IssueState::Closed, RecordStatus::Closed),
+    ] {
+        let shown = s.rad.issue(WEFORGE_RID, issue).unwrap();
+        assert_eq!(shown.state, state);
+        assert!(shown.comments.is_empty(), "{:?}", shown.comments);
+        let record = s.record(issue);
+        assert_eq!(record.status, status);
+        assert!(record.writes.is_empty());
+        assert_eq!(record.outcome, None);
+        assert_eq!(record.prior.len(), 1);
+    }
+    for id in ["esc-20261020-1", "esc-20261020-2"] {
+        assert!(matches!(
+            s.escalation(id).status,
+            EscalationStatus::Answered { .. }
+        ));
+    }
+}
+
+#[test]
+fn a_routine_answer_to_a_patch_escalation_is_unreadable() {
+    let s = setup();
+    let issue = s.issue(1);
+    let before = s.escalate(&issue, "esc-20261020-1");
+    let mut escalation = s.escalation("esc-20261020-1");
+    escalation.patch = Some(PATCH.to_string());
+    s.ledger.write_escalation(&escalation).unwrap();
+    s.answer(
+        "esc-20261020-1",
+        "answer-1.md",
+        "decision: routine\n\nThe change is fine.\n",
+    );
+
+    s.run(s.today());
+
+    assert_eq!(
+        s.escalation("esc-20261020-1").status,
+        EscalationStatus::Unreadable {
+            file: "answer-1.md".to_string(),
+            problem: format!(
+                "a routine answer cannot apply to an escalation about patch {PATCH}: the works \
+                 never merges a patch it escalated. Merge it yourself and answer close, or \
+                 answer defer, route or withdraw."
+            ),
+        }
+    );
+    assert_eq!(s.record(&issue), before);
+}

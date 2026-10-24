@@ -434,7 +434,10 @@ or `withdraw`.
 
 No other header key is read: an answer that has one cannot be read, and
 neither can one that lacks what its decision needs. Where several answer
-files stand, the first in name order that can be read is applied.
+files stand, the first in name order that can be read is applied. A
+`routine` answer cannot apply to an escalation about a patch, since the works
+never merges a patch it escalated: merge it yourself and answer `close`, or
+answer `defer`, `route` or `withdraw`.
 
 For example:
 

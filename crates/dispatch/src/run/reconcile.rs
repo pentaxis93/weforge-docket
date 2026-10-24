@@ -124,7 +124,7 @@ fn apply_answers(
 }
 
 /// The answer, when it can apply to `escalation`: one that names no issue
-/// can only be withdrawn.
+/// can only be withdrawn, and one about a patch cannot be made routine.
 fn applicable(escalation: &Escalation, answer: Answer) -> std::result::Result<Answer, String> {
     if escalation.issue.is_none() && answer.decision != Decision::Withdraw {
         return Err(format!(
@@ -132,12 +132,22 @@ fn applicable(escalation: &Escalation, answer: Answer) -> std::result::Result<An
             escalation.id
         ));
     }
+    if let Some(patch) = &escalation.patch
+        && answer.decision == Decision::Routine
+    {
+        return Err(format!(
+            "a routine answer cannot apply to an escalation about patch {patch}: the works \
+             never merges a patch it escalated. Merge it yourself and answer close, or answer \
+             defer, route or withdraw."
+        ));
+    }
     Ok(answer)
 }
 
 /// Applies `answer`, read from `file`, to `escalations[index]` and the record
 /// of the issue it names, and marks the escalation answered or withdrawn.
-/// Nothing is written unless the whole answer applied.
+/// A close is written to the issue only while it is open. Nothing is written
+/// unless the whole answer applied.
 fn apply(
     r: &Run,
     escalations: &mut [Escalation],
@@ -196,7 +206,22 @@ fn apply(
             RecordStatus::Open,
             "route",
         ),
-        Decision::Close { reason } => {
+        Decision::Close { reason } => 'close: {
+            // An issue someone else has already closed or solved keeps the
+            // state they gave it, and no comment.
+            let state = r.rad.issue(&rid, &issue)?.state;
+            if state != IssueState::Open {
+                let status = match (record.status, state) {
+                    (RecordStatus::Resolved | RecordStatus::Closed, _) => record.status,
+                    (_, IssueState::Solved) => RecordStatus::SolvedByOthers,
+                    _ => RecordStatus::Closed,
+                };
+                break 'close (
+                    None,
+                    status,
+                    "close; the issue was no longer open, so nothing was written to it",
+                );
+            }
             // The answer counts for the bound as applied, as it is once the
             // write is made.
             let mut answered = escalations.to_vec();
@@ -236,9 +261,10 @@ fn apply(
 
 /// Brings each record of `repository` up to date with its issue. An issue no
 /// longer open was solved by others unless the loop resolved or closed it. A
-/// deferral is checked by its condition alone, and its issue is not read; any
-/// other record is undone when another identity has operated on its issue
-/// since the head it was judged against.
+/// deferral is checked by its condition alone, and its issue is not read; an
+/// escalation awaiting its answer is left as it stands; any other record is
+/// undone when another identity has operated on its issue since the head it
+/// was judged against.
 fn reconcile_records(
     r: &mut Run,
     repository: &Repository,
@@ -248,6 +274,13 @@ fn reconcile_records(
 ) -> Result<()> {
     let name = &repository.name;
     let mut waiting = 0;
+    let awaiting: Vec<String> = r
+        .ledger
+        .escalations()?
+        .into_iter()
+        .filter(|escalation| awaits_answer(&escalation.status))
+        .map(|escalation| escalation.id)
+        .collect();
     for mut record in r.ledger.triages(&repository.rid)? {
         r.check_interrupt()?;
         let shown = short(&record.issue).to_string();
@@ -278,6 +311,14 @@ fn reconcile_records(
                      {error}"
                 )),
             }
+            continue;
+        }
+        // An escalation still awaiting its answer stands unchanged, whatever
+        // is said on the issue meanwhile; applying the answer reads the issue
+        // afresh.
+        if let Some(Outcome::Escalate { escalation, .. }) = &record.outcome
+            && awaiting.contains(escalation)
+        {
             continue;
         }
         let history = match r.rad.issue_history(&repository.rid, &record.issue) {
