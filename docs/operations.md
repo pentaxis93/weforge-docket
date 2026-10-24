@@ -175,12 +175,15 @@ Each repository entry sets what the works enforces for that repository:
 - `escalate_paths` lists the paths whose change is never routine. A pattern
   ending in `/` names every path under that directory at the repository root;
   a pattern starting `**/` names a file by name at any depth; any other pattern
-  names exactly that path. The works diffs each patch against its merge base
+  names exactly that path. `*` means nothing elsewhere, so a pattern with any
+  other `*`, or a `**/` pattern ending in `/`, would match nothing and is
+  refused at load. The works diffs each patch against its merge base
   with the target and escalates a patch that touches a listed path, whatever
   the patch's reviewer thought.
 - `checks` are commands, each an argument vector, run in order on the reviewed
   head before the merge, in a worktree, with an environment of `check_env`,
-  `PATH` and `HOME` only. The first failure stops the rest.
+  `PATH` and `HOME` only. The first failure stops the rest. At least one is
+  required.
 - `delivery` is `"none"`, the only value this version accepts: a merged change
   is done, and the briefing says "merged, no delivery procedure".
 

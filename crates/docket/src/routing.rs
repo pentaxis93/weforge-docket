@@ -147,7 +147,17 @@ mod tests {
         assert!(matches("docs/release.md", "docs/release.md"));
         assert!(!matches("docs/release.md", "docs/release.md.bak"));
         assert!(!matches("docs/release.md", "x/docs/release.md"));
-        assert!(!matches("AGENTS.md", "crates/x/AGENTS.md"));
+        assert!(!matches("CONTRIBUTING.md", "crates/x/CONTRIBUTING.md"));
+        assert!(matches("rust-toolchain.toml", "rust-toolchain.toml"));
+        assert!(!matches("rust-toolchain.toml", "x/rust-toolchain.toml"));
+    }
+
+    #[test]
+    fn an_instruction_file_named_at_any_depth_hits_wherever_it_is() {
+        assert!(matches("**/AGENTS.md", "AGENTS.md"));
+        assert!(matches("**/AGENTS.md", "crates/x/AGENTS.md"));
+        assert!(matches("**/build.rs", "crates/x/build.rs"));
+        assert!(!matches("**/AGENTS.md", "crates/x/NOT_AGENTS.md"));
     }
 
     #[test]

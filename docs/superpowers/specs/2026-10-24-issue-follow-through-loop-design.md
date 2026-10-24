@@ -616,7 +616,9 @@ or invalidated issue, so all nine have an outcome after the first night.
 Execution is capped at three per run. Produces the briefing in the ledger,
 readable on weforge.build. Answers are files committed by a terminal chat
 session. Static routing uses this repository's path list: `contracts/`,
-every `Cargo.toml` and `Cargo.lock`, `docs/release.md`, `AGENTS.md`,
+every `Cargo.toml` and `Cargo.lock`, the toolchain file `rust-toolchain.toml`,
+the build configuration under `.cargo/`, every build script `build.rs`,
+`docs/release.md`, every `AGENTS.md` and `CLAUDE.md` at any depth,
 `CONTRIBUTING.md`, `xtask/` and `.claude/`. Audit share: every completion.
 It is credible when it has run for two weeks, the nine issues each have an
 outcome, at least one routine issue was resolved end to end with no

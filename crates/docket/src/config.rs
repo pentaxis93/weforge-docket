@@ -236,6 +236,18 @@ fn repository(raw: RawRepository) -> Result<Repository> {
     if raw.escalate_paths.is_empty() {
         return Err(Error::new(key("escalate_paths must not be empty")));
     }
+    for pattern in &raw.escalate_paths {
+        if let Some(problem) = unmatchable(pattern) {
+            return Err(Error::new(key(&format!(
+                "escalate_paths pattern \"{pattern}\" {problem}"
+            ))));
+        }
+    }
+    if raw.checks.is_empty() {
+        return Err(Error::new(key(
+            "checks must name at least one command: a merge needs a check besides the review",
+        )));
+    }
     if raw.checks.iter().any(Vec::is_empty) {
         return Err(Error::new(key("each check must be a non-empty command")));
     }
@@ -254,6 +266,23 @@ fn repository(raw: RawRepository) -> Result<Repository> {
         delivery: Delivery::None,
         name,
     })
+}
+
+/// Why an escalation pattern would silently match nothing, as static
+/// routing reads patterns: `*` is a wildcard only in a leading `**/`, and
+/// what follows it is a file name, never a directory.
+fn unmatchable(pattern: &str) -> Option<&'static str> {
+    let rest = pattern.strip_prefix("**/").unwrap_or(pattern);
+    if rest.contains('*') {
+        Some("would match nothing: `*` is a wildcard only in a leading `**/`")
+    } else if pattern.starts_with("**/") && rest.ends_with('/') {
+        Some(
+            "would match nothing: `**/` names a file at any depth, not a directory; name the \
+             directory at the root, as `dir/`",
+        )
+    } else {
+        None
+    }
 }
 
 fn nonblank(value: String, key: &str) -> Result<String> {
@@ -302,7 +331,7 @@ mod tests {
         assert_eq!(c.run.execution_cap, 3);
         assert!(matches!(c.repositories[0].delivery, Delivery::None));
         assert_eq!(c.ledger.rid, None);
-        assert_eq!(c.repositories[0].escalate_paths.len(), 9);
+        assert_eq!(c.repositories[0].escalate_paths.len(), 12);
         assert_eq!(c.repositories[0].checks.len(), 6);
         assert_eq!(c.repositories[0].check_env["CARGO_BUILD_JOBS"], "2");
         assert!(c.repository("rad:zyT4ocmuv2yx1aT2B9CQVwtVoFzr").is_some());
@@ -419,6 +448,61 @@ mod tests {
             assert!(refusal(&with(from, to)).contains(message), "{message}");
         }
         assert!(parse(&with("timer_hour_utc = 1", "timer_hour_utc = 23")).is_ok());
+    }
+
+    #[test]
+    fn a_pattern_that_would_match_nothing_is_refused_naming_it() {
+        let e = refusal(&with(r#""xtask/","#, r#""**/xtask/","#));
+        assert!(
+            e.contains(r#"escalate_paths pattern "**/xtask/" would match nothing"#),
+            "{e}"
+        );
+        let e = refusal(&with(r#""**/build.rs","#, r#""crates/*/build.rs","#));
+        assert!(
+            e.contains(r#"escalate_paths pattern "crates/*/build.rs" would match nothing"#),
+            "{e}"
+        );
+    }
+
+    #[test]
+    fn a_repository_needs_at_least_one_check() {
+        let start = example().find("checks = [").unwrap();
+        let end = example().find("check_env").unwrap();
+        let mut none = example();
+        none.replace_range(start..end, "checks = []\n");
+        assert!(refusal(&none).contains("weforge: checks must name at least one command"));
+    }
+
+    #[test]
+    fn the_example_routes_construction_and_instruction_files_at_any_depth() {
+        let c = parse(&example()).unwrap();
+        let routed = |path: &str| {
+            c.repositories[0]
+                .escalate_paths
+                .iter()
+                .any(|pattern| crate::routing::matches(pattern, path))
+        };
+        for path in [
+            "rust-toolchain.toml",
+            ".cargo/config.toml",
+            "build.rs",
+            "crates/weforge/build.rs",
+            "AGENTS.md",
+            "crates/weforge/AGENTS.md",
+            "CLAUDE.md",
+            "docs/CLAUDE.md",
+            "crates/weforge/Cargo.toml",
+            ".claude/settings.json",
+        ] {
+            assert!(routed(path), "{path} is not routed");
+        }
+        for path in [
+            "README.md",
+            "crates/weforge/src/lib.rs",
+            "docs/rust-toolchain.toml",
+        ] {
+            assert!(!routed(path), "{path} is routed");
+        }
     }
 
     #[test]
