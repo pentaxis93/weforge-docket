@@ -41,8 +41,8 @@ struct Staged {
     ledger: Ledger,
 }
 
-/// A triage record as reconcile leaves an issue it has not judged: untriaged,
-/// with its title, author and one prior outcome.
+/// A triage record as reconcile leaves an issue whose judgment no longer
+/// stands: untriaged, with its title, author and one prior outcome.
 fn stub(rid: &str, issue: &str, head: &str) -> TriageRecord {
     TriageRecord {
         format_version: FORMAT_VERSION,
@@ -52,9 +52,7 @@ fn stub(rid: &str, issue: &str, head: &str) -> TriageRecord {
         author: OPERATOR_DID.to_string(),
         judged_at: datetime!(2026-10-20 01:30:00 UTC),
         history_head: head.to_string(),
-        outcome: Outcome::Clarify {
-            question: "Which reading?".to_string(),
-        },
+        outcome: None,
         evidence: "earlier".to_string(),
         prior: vec![PriorOutcome {
             judged_at: datetime!(2026-10-19 01:30:00 UTC),
@@ -264,9 +262,9 @@ fn file_triage_writes_the_record_and_answers_its_path() {
     let earlier = stub(RID, ISSUE, "old-head");
     assert_eq!(
         record.outcome,
-        Outcome::Routine {
+        Some(Outcome::Routine {
             acceptance: "the guide names the flag".to_string()
-        }
+        })
     );
     assert_eq!(record.evidence, "README.md omits the flag");
     assert_eq!(record.history_head, HEAD);
@@ -319,7 +317,7 @@ fn a_defer_whose_date_is_not_after_today_is_refused() {
     assert!(!refused, "{text}");
     assert!(matches!(
         staged.ledger.triage(RID, ISSUE).unwrap().unwrap().outcome,
-        Outcome::Defer { .. }
+        Some(Outcome::Defer { .. })
     ));
 }
 
@@ -355,11 +353,11 @@ fn an_escalate_outcome_allocates_an_identifier_and_writes_the_escalation() {
     );
     assert_eq!(
         staged.ledger.triage(RID, ISSUE).unwrap().unwrap().outcome,
-        Outcome::Escalate {
+        Some(Outcome::Escalate {
             decision: "Whether to change the contract".to_string(),
             options: vec!["change it".to_string(), "leave it".to_string()],
             escalation: "esc-20261024-1".to_string(),
-        }
+        })
     );
     let (refused, text) = client.call(
         "file_escalation",
@@ -393,7 +391,7 @@ fn a_second_filing_of_the_same_issue_is_refused_and_the_first_stands() {
     assert_eq!(client.call("file_triage", &clarify), (true, refused));
     assert!(matches!(
         staged.ledger.triage(RID, ISSUE).unwrap().unwrap().outcome,
-        Outcome::Routine { .. }
+        Some(Outcome::Routine { .. })
     ));
     assert!(!client.call("file_triage", &routine(OTHER_ISSUE)).0);
 }

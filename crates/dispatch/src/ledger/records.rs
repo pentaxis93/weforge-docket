@@ -25,10 +25,14 @@ pub struct TriageRecord {
     pub issue: String,
     pub title: String,
     pub author: String,
+    /// When `outcome` was judged; for an issue never judged, when the works
+    /// first recorded it.
     #[serde(with = "time::serde::rfc3339")]
     pub judged_at: OffsetDateTime,
     pub history_head: String,
-    pub outcome: Outcome,
+    /// The judgment that stands; `None` while the issue awaits triage, its
+    /// last judgment moved to `prior`, or once the operator closed it.
+    pub outcome: Option<Outcome>,
     pub evidence: String,
     pub prior: Vec<PriorOutcome>,
     pub writes: Vec<IssueWrite>,
@@ -148,6 +152,10 @@ pub enum WriteKind {
         destination: String,
     },
     Clarified,
+    /// Closed with the reason the operator gave in answer to an escalation.
+    Closed {
+        escalation: String,
+    },
 }
 
 /// How far the implementation of a routine issue has come.

@@ -2,9 +2,12 @@
 //! a journal that lets an interrupted run resume at the first stage it had
 //! not finished.
 
+pub mod answers;
 pub mod brief;
 pub mod clock;
 pub mod lock;
+pub mod reconcile;
+pub mod revisit;
 pub mod sync;
 
 use crate::catalog::Catalog;
@@ -208,9 +211,7 @@ impl Run {
             self.check_interrupt()?;
             match stage {
                 Stage::Sync => self.guarded(stage, sync::run)?,
-                Stage::Reconcile => self.guarded(stage, |run| {
-                    run.finish_stage(stage, vec![NOTHING_TO_DO.to_string()])
-                })?,
+                Stage::Reconcile => self.guarded(stage, reconcile::run)?,
                 Stage::Triage | Stage::Execute => {
                     self.guarded(stage, |run| run.launching_stage(stage))?;
                 }

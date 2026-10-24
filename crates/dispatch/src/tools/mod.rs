@@ -13,11 +13,10 @@ use crate::forge::{IssueState, Rad};
 use crate::json;
 use crate::ledger::Ledger;
 use crate::ledger::records::{
-    Escalation, EscalationStatus, FORMAT_VERSION, FollowUp, IssueWrite, Outcome, RecordStatus,
-    Revisit, TriageRecord, WriteKind,
+    Escalation, EscalationStatus, FORMAT_VERSION, FollowUp, Outcome, RecordStatus, Revisit,
+    TriageRecord, WriteKind,
 };
 use args::{FileEscalation, FileTriage, RecordOutcome, ResolveIssue, TriageOutcome, WorkResult};
-use bound::Permit;
 use protocol::{CallResult, Handler, Tool};
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -303,7 +302,7 @@ pub fn file_triage(s: &mut Server, args: FileTriage) -> std::result::Result<Stri
         author: existing.author,
         judged_at: OffsetDateTime::now_utc(),
         history_head: head,
-        outcome,
+        outcome: Some(outcome),
         evidence: args.evidence,
         prior: existing.prior,
         writes: existing.writes,
@@ -416,11 +415,8 @@ pub fn record_outcome(
 
 /// Makes the closing write to an issue the works has resolved, through the
 /// write bound: a comment naming the patch and the merged commit, then the
-/// state solved. The write is recorded, with the issue's history head after
-/// it, only once both have been made, so a write that did not complete never
-/// refuses the next attempt. Each half is made only when the forge does not
-/// already show it, so an attempt that follows one that failed partway never
-/// repeats the comment or the state change.
+/// state solved, each made only when the forge does not already show it (see
+/// [`bound::write`]). The record is marked resolved once both are made.
 ///
 /// # Errors
 ///
@@ -437,64 +433,20 @@ pub fn resolve_issue(
     let mut record = ledger
         .triage(rid, &args.issue)?
         .ok_or_else(|| vec![format!("issue {} has no record in the ledger", args.issue)])?;
-    let history = rad.issue_history(rid, &args.issue)?;
     let escalations = ledger.escalations()?;
     let answered = bound::answered_since(&escalations, rid, &args.issue);
-    if let Permit::Refused(reason) = bound::may_write(&record, &history, did, answered) {
-        return Err(vec![reason]);
-    }
-    let body = format!(
-        "Resolved by patch {}, merged as {}.",
-        args.patch, args.commit
-    );
-    // The forge is the ground truth of what an earlier attempt made: only the
-    // loop's own comment with exactly this text counts as made.
-    let shown = rad.issue(rid, &args.issue)?;
-    let commented = shown
-        .comments
-        .iter()
-        .any(|comment| comment.author == did && comment.body == body);
-    if !commented {
-        rad.comment(rid, &args.issue, &body)?;
-    }
-    if shown.state != IssueState::Solved {
-        rad.set_state(rid, &args.issue, IssueState::Solved)
-            .map_err(|error| {
-                vec![format!(
-                    "issue {} has the closing comment but is not solved, and nothing is \
-                     recorded: {error}",
-                    args.issue
-                )]
-            })?;
-    }
-    // Both halves are on the forge. The head recorded is the loop's own latest
-    // operation, so an operation another identity makes after it still counts
-    // as since the write. When the history cannot be read again, the head
-    // before the writes stands in: what follows it is the loop's own, which
-    // neither the bound nor reconcile counts.
-    let (head, note) = match rad.issue_history(rid, &args.issue) {
-        Ok(after) => {
-            let mine = after.ops.iter().rev().find(|op| op.author == did);
-            let head = mine.map_or_else(|| after.head(), |op| op.id.as_str());
-            (head.to_string(), String::new())
-        }
-        Err(error) => (
-            history.head().to_string(),
-            format!(
-                "; the history could not be read again, so the head before the writes is \
-                 recorded: {error}"
-            ),
+    let closing = bound::Write {
+        comment: format!(
+            "Resolved by patch {}, merged as {}.",
+            args.patch, args.commit
         ),
-    };
-    record.writes.push(IssueWrite {
+        state: Some(IssueState::Solved),
         kind: WriteKind::Resolved {
             patch: args.patch.clone(),
             commit: args.commit.clone(),
         },
-        at: now,
-        history_head_after: head.clone(),
-    });
-    record.history_head = head;
+    };
+    let note = bound::write(rad, did, rid, &mut record, answered, closing, now)?;
     record.status = RecordStatus::Resolved;
     ledger.write_triage(&record)?;
     Ok(format!(

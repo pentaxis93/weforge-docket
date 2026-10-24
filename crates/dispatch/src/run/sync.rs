@@ -2,10 +2,11 @@
 //! from the network, and the open issues of each noted.
 
 use super::Run;
+use crate::config::{Config, Repository};
 use crate::error::{Context, Error, Result};
 use crate::forge::IssueState;
-use crate::ledger::records::Stage;
-use std::path::Path;
+use crate::ledger::records::{RunJournal, Stage};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// Fetches the ledger and each served repository, clones the ones the work
@@ -16,12 +17,12 @@ use std::process::{Command, Stdio};
 /// Returns the first failure of `rad`, Git or the file system.
 pub fn run(r: &mut Run) -> Result<()> {
     let mut notes = Vec::new();
-    let repos = r.config.work.join("repos");
     for repository in &r.config.repositories {
         r.check_interrupt()?;
         r.rad.sync_fetch(&repository.rid)?;
-        let clone = repos.join(&repository.name);
+        let clone = clone_path(&r.config, repository);
         if !clone.exists() {
+            let repos = r.config.work.join("repos");
             std::fs::create_dir_all(&repos)
                 .context(|| format!("cannot create {}", repos.display()))?;
             r.rad.clone(&repository.rid, &clone)?;
@@ -34,11 +35,7 @@ pub fn run(r: &mut Run) -> Result<()> {
                 open.push(id);
             }
         }
-        notes.push(if open.is_empty() {
-            format!("{}: no open issues", repository.name)
-        } else {
-            format!("{}: open issues {}", repository.name, open.join(" "))
-        });
+        notes.push(open_note(&repository.name, &open));
     }
     r.rad.sync_fetch(&r.ledger_git.rid()?)?;
     r.ledger_git.fetch()?;
@@ -46,6 +43,41 @@ pub fn run(r: &mut Run) -> Result<()> {
         notes.push("the ledger moved forward to the network's".to_string());
     }
     r.finish_stage(Stage::Sync, notes)
+}
+
+/// Where the works keeps its clone of `repository`.
+#[must_use]
+pub fn clone_path(config: &Config, repository: &Repository) -> PathBuf {
+    config.work.join("repos").join(&repository.name)
+}
+
+/// The note that lists a repository's open issues, which
+/// [`noted_open_issues`] reads back.
+fn open_note(name: &str, open: &[String]) -> String {
+    if open.is_empty() {
+        format!("{name}: no open issues")
+    } else {
+        format!("{name}: open issues {}", open.join(" "))
+    }
+}
+
+/// The open issues of the repository named `name` as this run's Sync stage
+/// listed them; `None` when it listed none for it, as when it failed first.
+#[must_use]
+pub fn noted_open_issues(journal: &RunJournal, name: &str) -> Option<Vec<String>> {
+    let sync = journal
+        .stages
+        .iter()
+        .find(|done| done.stage == Stage::Sync)?;
+    let listing = format!("{name}: open issues ");
+    sync.notes.iter().find_map(|note| {
+        if *note == open_note(name, &[]) {
+            Some(Vec::new())
+        } else {
+            let ids = note.strip_prefix(&listing)?;
+            Some(ids.split_whitespace().map(str::to_string).collect())
+        }
+    })
 }
 
 /// `git fetch rad` in the clone, as the loop.
@@ -69,4 +101,51 @@ fn fetch_remote(r: &Run, clone: &Path) -> Result<()> {
         )));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ledger::records::{FORMAT_VERSION, StageResult};
+    use time::OffsetDateTime;
+    use time::macros::date;
+
+    fn journal(notes: &[String]) -> RunJournal {
+        let now = OffsetDateTime::now_utc();
+        RunJournal {
+            format_version: FORMAT_VERSION,
+            date: date!(2026 - 10 - 24),
+            started_at: now,
+            deadline_at: now,
+            stages: vec![StageResult {
+                stage: Stage::Sync,
+                completed_at: now,
+                notes: notes.to_vec(),
+            }],
+            launches: Vec::new(),
+            completions: Vec::new(),
+            unfinished: Vec::new(),
+            due_deferrals: Vec::new(),
+            unknown_answers: Vec::new(),
+            measurements: None,
+            complete: false,
+        }
+    }
+
+    #[test]
+    fn the_open_issues_noted_for_a_repository_read_back() {
+        let open = ["a1".to_string(), "b2".to_string()];
+        let noted = journal(&[
+            open_note("weforge", &open),
+            open_note("weforge-x", &[]),
+            "the ledger moved forward to the network's".to_string(),
+        ]);
+        assert_eq!(noted_open_issues(&noted, "weforge"), Some(open.to_vec()));
+        assert_eq!(noted_open_issues(&noted, "weforge-x"), Some(Vec::new()));
+        assert_eq!(noted_open_issues(&noted, "other"), None);
+        assert_eq!(
+            noted_open_issues(&journal(&["failed: no network".to_string()]), "weforge"),
+            None
+        );
+    }
 }

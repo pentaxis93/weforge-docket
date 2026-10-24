@@ -139,6 +139,25 @@ impl Ledger {
         Ok(answers)
     }
 
+    /// The ids of the directories under `escalations/` that hold an answer
+    /// file but no escalation, in id order: answers naming an identifier the
+    /// loop never gave.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure to list or read the files.
+    pub fn unknown_answer_ids(&self) -> Result<Vec<String>> {
+        let directory = self.root.join("escalations");
+        let mut unknown = Vec::new();
+        for name in entry_names(&directory)? {
+            let known = directory.join(&name).join("escalation.json").is_file();
+            if directory.join(&name).is_dir() && !known && !self.answer_files(&name)?.is_empty() {
+                unknown.push(name);
+            }
+        }
+        Ok(unknown)
+    }
+
     /// # Errors
     ///
     /// Returns the read or parse failure of the journal.
@@ -411,6 +430,11 @@ or `withdraw`.
 - `route` also needs `destination:`, the RID of the repository that should
   take the issue.
 - For `routine` the prose is the acceptance; for `close` it is the reason.
+  Both need it.
+
+No other header key is read: an answer that has one cannot be read, and
+neither can one that lacks what its decision needs. Where several answer
+files stand, the first in name order that can be read is applied.
 
 For example:
 
@@ -454,9 +478,9 @@ mod tests {
             author: "did:key:z6Mk".to_string(),
             judged_at: datetime!(2026-10-25 01:30:00 UTC),
             history_head: "deadbeef".to_string(),
-            outcome: Outcome::Routine {
+            outcome: Some(Outcome::Routine {
                 acceptance: "it works".to_string(),
-            },
+            }),
             evidence: "read the code".to_string(),
             prior: vec![PriorOutcome {
                 judged_at: datetime!(2026-10-24 01:30:00 UTC),
@@ -684,6 +708,21 @@ mod tests {
             ]
         );
         assert!(ledger.answer_files("esc-20261025-9").unwrap().is_empty());
+    }
+
+    #[test]
+    fn answers_under_an_identifier_with_no_escalation_are_unknown() {
+        let (dir, ledger) = ledger();
+        ledger
+            .write_escalation(&escalation("esc-20261025-1"))
+            .unwrap();
+        let root = dir.path().join("escalations");
+        fs::write(root.join("esc-20261025-1/answer-a.md"), "decision: close\n").unwrap();
+        fs::create_dir_all(root.join("esc-20990101-2")).unwrap();
+        fs::write(root.join("esc-20990101-2/answer-a.md"), "decision: close\n").unwrap();
+        fs::create_dir_all(root.join("empty")).unwrap();
+        fs::write(root.join("stray.md"), "x").unwrap();
+        assert_eq!(ledger.unknown_answer_ids().unwrap(), ["esc-20990101-2"]);
     }
 
     #[test]

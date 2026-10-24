@@ -1,7 +1,9 @@
 //! The write bound: the loop writes to an issue at most once until another
 //! identity writes to it or the operator answers an escalation naming it.
+//! Every write to an issue is made through [`write`].
 
-use crate::forge::IssueHistory;
+use super::Problems;
+use crate::forge::{IssueHistory, IssueState, Rad};
 use crate::ledger::records::{
     DATE_FORMAT, Escalation, EscalationStatus, IssueWrite, TriageRecord, WriteKind,
 };
@@ -80,6 +82,89 @@ pub fn answered_since(
         .max()
 }
 
+/// One write to an issue: a comment, then a state when one is given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Write {
+    pub comment: String,
+    pub state: Option<IssueState>,
+    /// What the record calls the write once it is made.
+    pub kind: WriteKind,
+}
+
+/// Makes `write` to the record's issue in `rid` as `me`, through the bound,
+/// and records it in `record` (not in the ledger, which is the caller's to
+/// write) with the issue's history head after it, only once every half has
+/// been made, so a write that did not complete never refuses the next
+/// attempt. Each half is made only when the forge does not already show it,
+/// so an attempt that follows one that failed partway never repeats the
+/// comment or the state change. Returns a note to add to the caller's report,
+/// empty when there is nothing to add.
+///
+/// # Errors
+///
+/// Returns the bound's refusal, or the failure to read or write the forge.
+pub fn write(
+    rad: &Rad,
+    me: &str,
+    rid: &str,
+    record: &mut TriageRecord,
+    answered_since: Option<OffsetDateTime>,
+    write: Write,
+    now: OffsetDateTime,
+) -> std::result::Result<String, Problems> {
+    let issue = record.issue.clone();
+    let history = rad.issue_history(rid, &issue)?;
+    if let Permit::Refused(reason) = may_write(record, &history, me, answered_since) {
+        return Err(vec![reason]);
+    }
+    // The forge is the ground truth of what an earlier attempt made: only the
+    // loop's own comment with exactly this text counts as made.
+    let shown = rad.issue(rid, &issue)?;
+    let commented = shown
+        .comments
+        .iter()
+        .any(|comment| comment.author == me && comment.body == write.comment);
+    if !commented {
+        rad.comment(rid, &issue, &write.comment)?;
+    }
+    if let Some(state) = write.state
+        && shown.state != state
+    {
+        rad.set_state(rid, &issue, state).map_err(|error| {
+            vec![format!(
+                "issue {issue} has the comment but is not {}, and nothing is recorded: {error}",
+                state.as_str()
+            )]
+        })?;
+    }
+    // Every half is on the forge. The head recorded is the loop's own latest
+    // operation, so an operation another identity makes after it still counts
+    // as since the write. When the history cannot be read again, the head
+    // before the writes stands in: what follows it is the loop's own, which
+    // neither the bound nor reconcile counts.
+    let (head, note) = match rad.issue_history(rid, &issue) {
+        Ok(after) => {
+            let mine = after.ops.iter().rev().find(|op| op.author == me);
+            let head = mine.map_or_else(|| after.head(), |op| op.id.as_str());
+            (head.to_string(), String::new())
+        }
+        Err(error) => (
+            history.head().to_string(),
+            format!(
+                "; the history could not be read again, so the head before the writes is \
+                 recorded: {error}"
+            ),
+        ),
+    };
+    record.writes.push(IssueWrite {
+        kind: write.kind,
+        at: now,
+        history_head_after: head.clone(),
+    });
+    record.history_head = head;
+    Ok(note)
+}
+
 fn day(write: &IssueWrite) -> String {
     write
         .at
@@ -94,5 +179,6 @@ fn kind(kind: &WriteKind) -> &'static str {
         WriteKind::Resolved { .. } => "resolved",
         WriteKind::Routed { .. } => "routed",
         WriteKind::Clarified => "clarified",
+        WriteKind::Closed { .. } => "closed",
     }
 }
