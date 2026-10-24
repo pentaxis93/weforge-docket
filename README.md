@@ -1,5 +1,7 @@
 # weforge-docket-works
 
+Radicle repository `rad:z4De6Hp2tRvKbzFq85uyybQucNnii`.
+
 Issues filed in a Radicle repository tend to sit. `docket` is the nightly loop
 that follows `weforge`'s open issues so that none does: each night it reads
 every open issue and gives it a definite outcome. A routine issue, one that adds

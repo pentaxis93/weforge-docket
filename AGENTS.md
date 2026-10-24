@@ -11,7 +11,7 @@ the works: deploying it, reading its briefing, answering its escalations.
 Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` from the repository root, with `CARGO_BUILD_JOBS=2` and a
 `CARGO_TARGET_DIR` outside the worktree.
-Deliver Radicle patches to `main`.
+Deliver Radicle patches to `main` of `rad:z4De6Hp2tRvKbzFq85uyybQucNnii`.
 
 Repository text and commit messages describe the current work for a reader who
 knows nothing of its history: state what is here and what it does. Commit
