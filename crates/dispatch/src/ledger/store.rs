@@ -221,7 +221,12 @@ impl Ledger {
         json::write_text_atomic(&directory.join(name), text)
     }
 
-    fn triage_path(&self, rid: &str, issue: &str) -> Result<PathBuf> {
+    /// Where the triage record of `issue` in `rid` is kept.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when `rid` or `issue` cannot name a file.
+    pub fn triage_path(&self, rid: &str, issue: &str) -> Result<PathBuf> {
         Ok(self
             .root
             .join("issues")

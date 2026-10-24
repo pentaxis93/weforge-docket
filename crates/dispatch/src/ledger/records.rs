@@ -14,7 +14,7 @@ pub const FORMAT_VERSION: u32 = 1;
 /// How a date is written: in records, in file names and in prose.
 pub const DATE_FORMAT: &[BorrowedFormatItem<'static>] = format_description!("[year]-[month]-[day]");
 
-time::serde::format_description!(ymd, Date, DATE_FORMAT);
+time::serde::format_description!(pub(crate) ymd, Date, DATE_FORMAT);
 
 /// The judgment of one issue, and what the loop has done about it.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

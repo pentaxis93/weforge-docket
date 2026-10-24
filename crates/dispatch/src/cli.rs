@@ -1,6 +1,7 @@
 //! The `dispatch` commands.
 
 use crate::error::{Error, Result};
+use crate::tools;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -52,9 +53,12 @@ pub enum Command {
 /// Returns the command's failure, which `main` reports with exit code 2.
 pub fn run(cli: &Cli) -> Result<u8> {
     match &cli.command {
-        Command::Run { .. }
-        | Command::Tools { .. }
-        | Command::Brief { .. }
-        | Command::Inspect { .. } => Err(Error::new("not yet")),
+        Command::Tools { session } => {
+            tools::Server::open(session)?.serve_stdio()?;
+            Ok(0)
+        }
+        Command::Run { .. } | Command::Brief { .. } | Command::Inspect { .. } => {
+            Err(Error::new("not yet"))
+        }
     }
 }
