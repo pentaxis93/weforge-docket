@@ -69,8 +69,12 @@ as `-lc` and `-ic` with `command -v rad` and refuses the launch unless both
 name the shim. Install the real `rad` somewhere no profile and no default
 `PATH` reaches, such as `/opt/radicle/bin/rad`, and point `harnesses.rad_bin`
 at it; a `/usr/local/bin/rad` fails the check on most hosts. A refused launch
-fails with a reason naming the shell and the `rad` it found, and the works
-escalates the issue it was for with that reason.
+fails with a reason naming the shell and the `rad` it found. What follows
+depends on the launch. Triage is the first launch each night, so a
+misconfigured profile shows there first: a refused triage launch is listed
+under unfinished work in the briefing's section 4, and its issues stay
+untriaged until the profile is fixed. A refused implementation or ship launch
+escalates the issue it was for, naming the reason.
 
 **The service gives the works a minimal environment.** The launcher passes the
 works' whole environment to each worker, with only `PATH` replaced, so every
@@ -78,6 +82,12 @@ variable the works holds reaches every worker. Give the service exactly this:
 
 - `HOME`, the account's home, where `claude`, `codex`, `git` and `rad` find
   their logins and configuration;
+- `SHELL`, the shell the harnesses' command tools run commands in, as an
+  absolute path. The profile check asks the shell `SHELL` names, and falls back
+  to `/bin/sh` when it is unset; a check made in a shell the workers do not use
+  proves nothing about the shell they do. Set it to the account's login shell,
+  and set the same value in the service unit so the check and the harnesses
+  agree;
 - `PATH`, holding `git`, `sh`, `kill`, `claude`, `codex`, `git-remote-rad` and
   the programs the repositories' checks run, and not the real `rad`'s
   directory;
@@ -86,7 +96,9 @@ variable the works holds reaches every worker. Give the service exactly this:
 Name the agent socket in `identity.ssh_auth_sock`, not in the environment: the
 works hands it to the processes that sign and to each worker itself. The works
 sets `RAD_HOME` from `identity.rad_home`. Anything else in the environment, an
-API token above all, would reach every worker.
+API token above all, would reach every worker. systemd adds `USER` and
+`LOGNAME` for the service's account itself; they hold the account's name and
+are the only variables beyond the list that the service environment carries.
 
 **The service `PATH` holds `kill`.** A project check that runs past its limit
 is stopped together with everything it started: the works signals the check's
@@ -367,7 +379,9 @@ use) and check, in order:
   due.
 - The profile check passes: no launch is refused with a worker shell that finds
   another `rad` than the shim.
-- The service environment is the minimal one above. Print the works' environment
-  from inside the service (for instance with `systemctl show -p Environment`
-  and a test unit that runs `env`) and compare it with the three variables the
-  guide names.
+- The service environment is the minimal one above. Run `env` from inside the
+  service (a test unit with the production unit's settings) and compare: the
+  output holds `HOME`, `PATH`, `SHELL` and, if set, `TERM`, plus the `USER` and
+  `LOGNAME` that systemd sets for the account, and nothing else. `SHELL` must
+  name the shell the harnesses' command tools use, since the profile check
+  above runs in it.
