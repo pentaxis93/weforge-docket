@@ -97,7 +97,12 @@ variable the works holds reaches every worker. Give the service exactly this:
   agree;
 - `PATH`, holding `git`, `sh`, `kill`, `claude`, `codex`, `git-remote-rad` and
   the programs the repositories' checks run, and not the real `rad`'s
-  directory;
+  directory. Radicle installs `git-remote-rad` beside `rad`, so the
+  directory that holds one holds the other: link `git-remote-rad` into a
+  directory on the service `PATH` that holds no `rad`, such as
+  `ln -s /opt/radicle/bin/git-remote-rad /usr/local/libexec/docket/git-remote-rad`
+  with `/usr/local/libexec/docket` on `PATH`, and leave `/opt/radicle/bin` off
+  it;
 - `TERM`, if the harnesses want one (it is passed through when set).
 
 Name the agent socket in `identity.ssh_auth_sock`, not in the environment: the
@@ -198,7 +203,8 @@ build.
 
 ## Commands
 
-All commands take `--config <file>`.
+`run`, `brief` and `inspect` take `--config <file>`; `tools` takes
+`--session <dir>`.
 
 `docket run [--date YYYY-MM-DD]` runs or resumes a night's cycle: sync,
 reconcile, triage, execute, brief. It writes each stage to the day's journal as
