@@ -9,7 +9,7 @@ license = "MIT"
 
 [workspace.dependencies]
 agent-launch = { path = "crates/agent-launch" }
-dispatch-fakes = { path = "crates/dispatch-fakes" }
+docket-fakes = { path = "crates/docket-fakes" }
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2"
 schemars = "1"

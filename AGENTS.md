@@ -1,6 +1,6 @@
 # Project instructions
 
-This repository is the works of WeForge's nightly issue loop: the `dispatch`
+This repository is the works of WeForge's nightly issue loop: the `docket`
 binary, which triages `weforge`'s open issues, launches workers to implement
 the routine ones as patches, keeps its ledger in a Radicle repository and
 renders the morning briefing. The

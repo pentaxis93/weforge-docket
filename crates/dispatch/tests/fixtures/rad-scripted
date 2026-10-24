@@ -1,9 +1,0 @@
-#!/bin/sh
-# The world's rad with a test's shell prelude in front: the prelude, from
-# DISPATCH_TEST_PRELUDE, sees the arguments and may stop early; the call then
-# passes to the fake at DISPATCH_TEST_RAD. A test runs this file as it is
-# checked in, never one it writes, since a file written while another test
-# thread spawns a process can be busy when executed.
-RAD=$DISPATCH_TEST_RAD
-eval "$DISPATCH_TEST_PRELUDE"
-exec "$RAD" "$@"

@@ -2,21 +2,21 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Build `dispatch`, the works of the issue loop: a Rust binary that runs the nightly fixed cycle over `weforge`'s open issues, keeps its ledger in a Radicle repository, confines its workers to opening, revising and reviewing patches, merges accepted routine changes itself, and renders the morning briefing.
+**Goal:** Build `docket`, the works of the issue loop: a Rust binary that runs the nightly fixed cycle over `weforge`'s open issues, keeps its ledger in a Radicle repository, confines its workers to opening, revising and reviewing patches, merges accepted routine changes itself, and renders the morning briefing.
 
-**Architecture:** One binary in a new repository, `weforge-dispatch-works`, with three crates: `agent-launch` copied verbatim from weforge-gazette, `dispatch` (the works) and `dispatch-fakes` (a multi-call fake `rad`, `claude` and `codex` over a file-based fake forge). The works owns the clock and lock, the ledger store and its Git, the stdio MCP tool server that is a worker's only route to an issue or the ledger, static routing, the merge, and the briefing renderer. Judgment lives in prompts compiled in from `skills/` and in the weforge plugin's skills the workers follow. Everything is synchronous and blocking, as Gazette is.
+**Architecture:** One binary in a new repository, `weforge-docket-works`, with three crates: `agent-launch` copied verbatim from weforge-gazette, `docket` (the works) and `docket-fakes` (a multi-call fake `rad`, `claude` and `codex` over a file-based fake forge). The works owns the clock and lock, the ledger store and its Git, the stdio MCP tool server that is a worker's only route to an issue or the ledger, static routing, the merge, and the briefing renderer. Judgment lives in prompts compiled in from `skills/` and in the weforge plugin's skills the workers follow. Everything is synchronous and blocking, as Gazette is.
 
 **Tech Stack:** Rust 1.98.0 (edition 2024), serde, serde_json (`preserve_order`), schemars 1, serde_path_to_error, toml 1, clap 4.5, thiserror 2, time 0.3, signal-hook, libc, tempfile (dev). Radicle 1.10.3 CLI, Git 2.55, Claude Code and Codex CLIs as the harnesses.
 
 **Spec:** `docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md` (in `weforge`; Task 1 copies it and this plan into the new repository under the same paths, so both travel with the code).
 
-**Scope of this plan.** The works repository, its tests against fakes, its operations guide and its registration on WeForge. Deployment is a second plan in `weforge-infra`, in the shape of the Gazette guest plan (`weforge-infra/docs/superpowers/plans/2026-10-21-gazette-guest.md`): a `dispatch` guest with its own Radicle key and node, `dispatch-run.timer`, the harness logins, and the identity revisions that make the loop's key a delegate on `weforge`. Those are operator acts on another repository and are out of this plan.
+**Scope of this plan.** The works repository, its tests against fakes, its operations guide and its registration on WeForge. Deployment is a second plan in `weforge-infra`, in the shape of the Gazette guest plan (`weforge-infra/docs/superpowers/plans/2026-10-21-gazette-guest.md`): a `docket` guest with its own Radicle key and node, `docket-run.timer`, the harness logins, and the identity revisions that make the loop's key a delegate on `weforge`. Those are operator acts on another repository and are out of this plan.
 
 ## Global Constraints
 
 Settled from the spec; every task's requirements include these.
 
-- **Name:** `dispatch`. Key alias `dispatch`; repositories `weforge-dispatch-works` (this one) and `weforge-dispatch-ledger` (created by the works on first run); MCP server name `dispatch`; Git author `Dispatch <dispatch@weforge.build>`; binary `dispatch`. (Open choice 1, default taken: a functional name, proposed by the independent review; WeForge repositories carry the `weforge-` prefix, as `weforge-gazette` does.)
+- **Name:** `docket`. Key alias `docket`; repositories `weforge-docket-works` (this one) and `weforge-docket-ledger` (created by the works on first run); MCP server name `docket`; Git author `Docket <docket@weforge.build>`; binary `docket`. (Open choice 1, default taken: a functional name, the docket of issues the loop follows; WeForge repositories carry the `weforge-` prefix, as `weforge-gazette` does.)
 - **Toolchain:** `rust-toolchain.toml` channel `1.98.0`, components rustfmt and clippy, profile minimal. `[workspace.package]` edition `"2024"`, `rust-version = "1.98.0"`, license MIT. `[workspace.lints.rust] unsafe_code = "deny"` (agent-launch's `sys.rs` keeps its `#![allow(unsafe_code)]`). `[workspace.lints.clippy] pedantic = { level = "warn", priority = -1 }`, `unwrap_used = "deny"`.
 - **Checks** from the repository root: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Build with `CARGO_BUILD_JOBS=2` and a target directory outside the worktree (see the memory on the worktree quota).
 - **No model names outside `agent-types.toml`.** Roles name tiers; the catalog binds tiers; code names neither a model nor a tier.
@@ -45,19 +45,19 @@ Input classes the spec implies but its text does not pin, most likely first. Eac
 ### Task 1: The works repository and the copied launcher
 
 **Files:**
-- Create: `/var/home/core/src/weforge-dispatch-works/` with `Cargo.toml`, `rust-toolchain.toml`, `LICENSE` (MIT, copied from `weforge`), `README.md`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.gitignore` (`/target`), `.weforge/method.toml` (`methodology = "superpowers"`, as weforge-gazette has), `docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md` (copy), `docs/superpowers/plans/2026-10-24-issue-loop.md` (copy of this file)
+- Create: `/var/home/core/src/weforge-docket-works/` with `Cargo.toml`, `rust-toolchain.toml`, `LICENSE` (MIT, copied from `weforge`), `README.md`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.gitignore` (`/target`), `.weforge/method.toml` (`methodology = "superpowers"`, as weforge-gazette has), `docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md` (copy), `docs/superpowers/plans/2026-10-24-issue-loop.md` (copy of this file)
 - Create: `crates/agent-launch/` copied from `/var/home/core/src/weforge-gazette/crates/agent-launch/` unchanged
-- Create: `crates/dispatch/Cargo.toml`, `crates/dispatch/build.rs`, `crates/dispatch/src/main.rs`, `crates/dispatch/src/lib.rs`, `crates/dispatch/src/cli.rs`, `crates/dispatch/src/error.rs`, `crates/dispatch/src/json.rs`
-- Test: `crates/dispatch/tests/cli.rs`
+- Create: `crates/docket/Cargo.toml`, `crates/docket/build.rs`, `crates/docket/src/main.rs`, `crates/docket/src/lib.rs`, `crates/docket/src/cli.rs`, `crates/docket/src/error.rs`, `crates/docket/src/json.rs`
+- Test: `crates/docket/tests/cli.rs`
 
 **Interfaces:**
-- Produces: `dispatch::error::{Error, Context, Result}` (Gazette's one-string error type and its `Context` trait, copied). `dispatch::json::{write_atomic(path: &Path, value: &impl Serialize) -> Result<()>, read<T: DeserializeOwned>(path: &Path) -> Result<T>, write_text_atomic(path: &Path, text: &str) -> Result<()>}`. `cli::Command` with variants `Run { config: PathBuf, date: Option<String> }`, `Tools { session: PathBuf }`, `Brief { config: PathBuf, date: String }`, `Inspect { config: PathBuf }`. `main` checks `argv[1] == agent_launch::GATE_COMMAND` first and calls `agent_launch::gate_main`, as Gazette's does; otherwise clap. Exit code 2 for a clap or `Err` result.
-- `build.rs` sets `DISPATCH_REVISION` from `git rev-parse HEAD` (or `DISPATCH_REVISION` in the environment); `dispatch --version` prints `dispatch 0.1.0 (<revision>)`.
+- Produces: `docket::error::{Error, Context, Result}` (Gazette's one-string error type and its `Context` trait, copied). `docket::json::{write_atomic(path: &Path, value: &impl Serialize) -> Result<()>, read<T: DeserializeOwned>(path: &Path) -> Result<T>, write_text_atomic(path: &Path, text: &str) -> Result<()>}`. `cli::Command` with variants `Run { config: PathBuf, date: Option<String> }`, `Tools { session: PathBuf }`, `Brief { config: PathBuf, date: String }`, `Inspect { config: PathBuf }`. `main` checks `argv[1] == agent_launch::GATE_COMMAND` first and calls `agent_launch::gate_main`, as Gazette's does; otherwise clap. Exit code 2 for a clap or `Err` result.
+- `build.rs` sets `DOCKET_REVISION` from `git rev-parse HEAD` (or `DOCKET_REVISION` in the environment); `docket --version` prints `docket 0.1.0 (<revision>)`.
 
 - [ ] **Step 1: Create the repository and copy the launcher**
 
 ```bash
-mkdir -p /var/home/core/src/weforge-dispatch-works && cd /var/home/core/src/weforge-dispatch-works && git init -b main
+mkdir -p /var/home/core/src/weforge-docket-works && cd /var/home/core/src/weforge-docket-works && git init -b main
 cp -r /var/home/core/src/weforge-gazette/crates/agent-launch crates/
 cp /var/home/core/src/weforge/LICENSE LICENSE
 mkdir -p docs/superpowers/specs docs/superpowers/plans
@@ -72,34 +72,34 @@ Workspace `Cargo.toml`: `members = ["crates/*"]`, `resolver = "3"`, the package 
 - [ ] **Step 2: Write the failing CLI test**
 
 ```rust
-// crates/dispatch/tests/cli.rs
+// crates/docket/tests/cli.rs
 #[test]
 fn version_names_the_program_and_its_revision() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_dispatch")).arg("--version").output().unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_docket")).arg("--version").output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
-    assert!(text.starts_with("dispatch 0.1.0 ("), "{text}");
+    assert!(text.starts_with("docket 0.1.0 ("), "{text}");
     assert!(text.trim_end().ends_with(')'));
 }
 
 #[test]
 fn an_unknown_subcommand_exits_2() {
-    let status = std::process::Command::new(env!("CARGO_BIN_EXE_dispatch")).arg("frobnicate").status().unwrap();
+    let status = std::process::Command::new(env!("CARGO_BIN_EXE_docket")).arg("frobnicate").status().unwrap();
     assert_eq!(status.code(), Some(2));
 }
 ```
 
 - [ ] **Step 3: Run it to verify it fails**
 
-Run: `CARGO_TARGET_DIR=/tmp/dispatch-target CARGO_BUILD_JOBS=2 cargo test -p dispatch --test cli`
-Expected: FAIL (no `dispatch` package).
+Run: `CARGO_TARGET_DIR=/tmp/docket-target CARGO_BUILD_JOBS=2 cargo test -p docket --test cli`
+Expected: FAIL (no `docket` package).
 
 - [ ] **Step 4: Implement the crate skeleton**
 
-`crates/dispatch/Cargo.toml`: package `dispatch`, version `0.1.0`, `[[bin]] name = "dispatch"`, dependencies agent-launch (path), clap, serde, serde_json, thiserror, time, toml, schemars, serde_path_to_error, signal-hook, libc; dev-dependency tempfile. `error.rs` and `json.rs` copied from Gazette (`json.rs` gains `write_text_atomic`). `cli.rs` as in Interfaces; each command is a stub returning `Err("not yet")` except `--version`.
+`crates/docket/Cargo.toml`: package `docket`, version `0.1.0`, `[[bin]] name = "docket"`, dependencies agent-launch (path), clap, serde, serde_json, thiserror, time, toml, schemars, serde_path_to_error, signal-hook, libc; dev-dependency tempfile. `error.rs` and `json.rs` copied from Gazette (`json.rs` gains `write_text_atomic`). `cli.rs` as in Interfaces; each command is a stub returning `Err("not yet")` except `--version`.
 
 - [ ] **Step 5: Run the tests, fmt and clippy**
 
-Run: `cargo test -p dispatch --test cli && cargo test -p agent-launch && cargo fmt --check && cargo clippy --all-targets -- -D warnings` (with the target-dir and jobs variables)
+Run: `cargo test -p docket --test cli && cargo test -p agent-launch && cargo fmt --check && cargo clippy --all-targets -- -D warnings` (with the target-dir and jobs variables)
 Expected: all PASS, agent-launch's own tests included.
 
 - [ ] **Step 6: Commit**
@@ -113,7 +113,7 @@ git add -A && git commit -m "Found the works of the issue loop with its launcher
 ### Task 2: Configuration and the capability catalog
 
 **Files:**
-- Create: `crates/dispatch/src/config.rs`, `crates/dispatch/src/catalog.rs`, `crates/dispatch/src/doctrine.rs`, `agent-types.toml`, `config/dispatch.example.toml`
+- Create: `crates/docket/src/config.rs`, `crates/docket/src/catalog.rs`, `crates/docket/src/doctrine.rs`, `agent-types.toml`, `config/docket.example.toml`
 
 **Interfaces:**
 - Produces, in `config.rs`:
@@ -132,7 +132,7 @@ pub fn parse(text: &str) -> Result<Config>;
 impl Config { pub fn repository(&self, rid: &str) -> Option<&Repository>; }
 ```
 
-  The file has a top-level `format_version = 1`; another value fails with `configuration <path>: format_version <n> is not known; this dispatch reads 1`. Every raw struct is `deny_unknown_fields`; `rad_home`, `work`, `method_checkout`, `rad_bin` must be absolute; `did` must start with `did:key:`; `rid` with `rad:`; `escalate_paths` non-empty; `execution_cap`, `audit_one_in` at least 1; `timer_hour_utc` under 24. `[harnesses] method_checkout` is the weforge-method checkout whose `weforge/skills/<name>/SKILL.md` the Codex ship worker is told to read.
+  The file has a top-level `format_version = 1`; another value fails with `configuration <path>: format_version <n> is not known; this docket reads 1`. Every raw struct is `deny_unknown_fields`; `rad_home`, `work`, `method_checkout`, `rad_bin` must be absolute; `did` must start with `did:key:`; `rid` with `rad:`; `escalate_paths` non-empty; `execution_cap`, `audit_one_in` at least 1; `timer_hour_utc` under 24. `[harnesses] method_checkout` is the weforge-method checkout whose `weforge/skills/<name>/SKILL.md` the Codex ship worker is told to read.
 
 - Produces, in `catalog.rs`:
 
@@ -171,13 +171,13 @@ implement = "trusted"
 ship = "second_opinion"
 ```
 
-`config/dispatch.example.toml` carries the Global Constraints' numbers and `weforge`'s entry: `name = "weforge"`, `rid = "rad:zyT4ocmuv2yx1aT2B9CQVwtVoFzr"`, `target = "main"`, the nine `escalate_paths`, `checks` as the six argv lists from `weforge`'s AGENTS.md (`["cargo","fmt","--check"]`, `["cargo","clippy","--all-targets","--","-D","warnings"]`, `["cargo","test"]`, `["cargo","xtask","check-versions"]`, `["cargo","xtask","check-macos"]`, `["cargo","xtask","check-publish"]`), `check_env = { CARGO_BUILD_JOBS = "2" }`, `delivery = "none"`. Identity, work and ledger paths follow the Gazette guest's shape: `/var/lib/dispatch/radicle`, `/var/lib/dispatch/work`; `operator_did = "did:key:z6Mkj8Xj5E73628Jhxv2JgTkhWqPod7LNqZsiw9JP5kC6JBD"` (babbie); `method_checkout = "/var/lib/dispatch/method"`.
+`config/docket.example.toml` carries the Global Constraints' numbers and `weforge`'s entry: `name = "weforge"`, `rid = "rad:zyT4ocmuv2yx1aT2B9CQVwtVoFzr"`, `target = "main"`, the nine `escalate_paths`, `checks` as the six argv lists from `weforge`'s AGENTS.md (`["cargo","fmt","--check"]`, `["cargo","clippy","--all-targets","--","-D","warnings"]`, `["cargo","test"]`, `["cargo","xtask","check-versions"]`, `["cargo","xtask","check-macos"]`, `["cargo","xtask","check-publish"]`), `check_env = { CARGO_BUILD_JOBS = "2" }`, `delivery = "none"`. Identity, work and ledger paths follow the Gazette guest's shape: `/var/lib/docket/radicle`, `/var/lib/docket/work`; `operator_did = "did:key:z6Mkj8Xj5E73628Jhxv2JgTkhWqPod7LNqZsiw9JP5kC6JBD"` (babbie); `method_checkout = "/var/lib/docket/method"`.
 
 - [ ] **Step 2: Write the failing tests** (unit tests in both modules)
 
 ```rust
-fn the_example_configuration_loads() { let c = parse(include_str!("../../../config/dispatch.example.toml")).unwrap(); assert_eq!(c.repositories[0].name, "weforge"); assert_eq!(c.run.execution_cap, 3); assert!(matches!(c.repositories[0].delivery, Delivery::None)); }
-fn another_format_version_is_refused() { let e = parse(&example().replace("format_version = 1", "format_version = 2")).unwrap_err(); assert!(e.to_string().contains("format_version 2 is not known; this dispatch reads 1")); }
+fn the_example_configuration_loads() { let c = parse(include_str!("../../../config/docket.example.toml")).unwrap(); assert_eq!(c.repositories[0].name, "weforge"); assert_eq!(c.run.execution_cap, 3); assert!(matches!(c.repositories[0].delivery, Delivery::None)); }
+fn another_format_version_is_refused() { let e = parse(&example().replace("format_version = 1", "format_version = 2")).unwrap_err(); assert!(e.to_string().contains("format_version 2 is not known; this docket reads 1")); }
 fn a_delivery_other_than_none_is_refused() { ... contains(r#"delivery "ssh" is not supported by this version; only "none" is"#) }
 fn an_unknown_key_is_named() { ... parse with `[run] colour = 1` ... contains("colour") }
 fn a_relative_work_path_is_refused() { ... contains("work.path must be an absolute path") }
@@ -189,7 +189,7 @@ fn a_harness_is_found_only_as_an_executable_on_path() { tempdir with an executab
 
 - [ ] **Step 3: Run to verify they fail**
 
-Run: `cargo test -p dispatch -- config catalog`
+Run: `cargo test -p docket -- config catalog`
 Expected: FAIL to compile (modules missing).
 
 - [ ] **Step 4: Implement `config.rs`, `catalog.rs`, `doctrine.rs`**
@@ -198,7 +198,7 @@ Raw `serde` structs with `deny_unknown_fields`, then a validating conversion; er
 
 - [ ] **Step 5: Run the tests**
 
-Run: `cargo test -p dispatch`
+Run: `cargo test -p docket`
 Expected: PASS.
 
 - [ ] **Step 6: Commit**
@@ -212,7 +212,7 @@ git add -A && git commit -m "Read the configuration and the capability catalog"
 ### Task 3: Ledger records and store
 
 **Files:**
-- Create: `crates/dispatch/src/ledger/mod.rs`, `crates/dispatch/src/ledger/records.rs`, `crates/dispatch/src/ledger/store.rs`
+- Create: `crates/docket/src/ledger/mod.rs`, `crates/docket/src/ledger/records.rs`, `crates/docket/src/ledger/store.rs`
 
 **Interfaces:**
 - Produces, in `records.rs` (all `Serialize, Deserialize, Clone, Debug, PartialEq`, `deny_unknown_fields`, each file-level type carrying `format_version: u32`):
@@ -287,7 +287,7 @@ fn corrections_text_concatenates_every_file_with_its_heading()
 fn an_outcome_serialises_with_its_kind_tag()          // Outcome::Defer → {"kind":"defer","reason":..,"revisit":{"type":"after","date":"2026-12-01"}}
 ```
 
-- [ ] **Step 2: Run to verify they fail** (`cargo test -p dispatch ledger`) — FAIL to compile.
+- [ ] **Step 2: Run to verify they fail** (`cargo test -p docket ledger`) — FAIL to compile.
 
 - [ ] **Step 3: Implement `records.rs` and `store.rs`** using `json::write_atomic` and `json::read`; dates serialise as `YYYY-MM-DD` and instants as RFC 3339 through `time`'s serde features.
 
@@ -304,16 +304,16 @@ git add -A && git commit -m "Keep the ledger's records as versioned files"
 ### Task 4: The fake forge and the fake `rad`
 
 **Files:**
-- Create: `crates/dispatch-fakes/Cargo.toml`, `crates/dispatch-fakes/src/main.rs`, `crates/dispatch-fakes/src/lib.rs`, `crates/dispatch-fakes/src/forge.rs`, `crates/dispatch-fakes/src/rad.rs`
-- Create: `crates/dispatch/tests/support/mod.rs`
+- Create: `crates/docket-fakes/Cargo.toml`, `crates/docket-fakes/src/main.rs`, `crates/docket-fakes/src/lib.rs`, `crates/docket-fakes/src/forge.rs`, `crates/docket-fakes/src/rad.rs`
+- Create: `crates/docket/tests/support/mod.rs`
 
 **Interfaces:**
 - The fakes binary is multi-call by `argv[0]` file name: `rad` runs `rad::main`, `claude` and `codex` run `harness::main` (Task 7); any other name prints usage and exits 2.
-- Environment: `DISPATCH_FAKE_FORGE=<dir>` names the fake forge; `DISPATCH_FAKE_STATE=<dir>` holds `plan.json`, `journal.jsonl`, `counts.json` (Task 7).
+- Environment: `DOCKET_FAKE_FORGE=<dir>` names the fake forge; `DOCKET_FAKE_STATE=<dir>` holds `plan.json`, `journal.jsonl`, `counts.json` (Task 7).
 - Fake forge layout, in `forge.rs`:
 
 ```
-<forge>/identity.json                 {"did": "did:key:…", "alias": "dispatch", "ssh_key": "ssh-ed25519 …"}
+<forge>/identity.json                 {"did": "did:key:…", "alias": "docket", "ssh_key": "ssh-ed25519 …"}
 <forge>/repos/<rid>/repo.json         {"name": "weforge", "default_branch": "main", "delegates": ["did:key:…"]}
 <forge>/repos/<rid>/git/              a bare repository; the works' clones use it as remote `rad` (file URL); receive.advertisePushOptions=true
 <forge>/repos/<rid>/issues.json       {"<issue id>": {"ops": [{"id","author","timestamp","actions":[{"type":"comment","body":..},{"type":"edit","title":..}|{"type":"lifecycle","state":{"status":..,"reason":..}}]}]}}
@@ -323,18 +323,18 @@ git add -A && git commit -m "Keep the ledger's records as versioned files"
   `pub struct Forge` with `pub fn open(dir: &Path) -> Forge`, `pub fn create_repository(&self, rid: &str, name: &str, delegates: &[&str]) -> Result<()>` (creates the bare repo), `pub fn open_issue(&self, rid, author_did, title, body, timestamp) -> String` (id = sha1 of the content, 40 hex), `pub fn append_op(&self, rid, issue, author, actions)`, `pub fn open_patch(&self, rid, author, title, base, head, description) -> String`, `pub fn add_revision(...)`, `pub fn review(&self, rid, patch, revision, author_did, verdict, summary)`, `pub fn merged_state(&self, rid, patch) -> PatchStateView` which computes `merged` when the bare repo's `refs/heads/<target>` contains the latest revision's `oid` (via `git merge-base --is-ancestor`). Issue state is derived from the last `lifecycle` action, `open` by default.
 
 - The fake `rad` implements, printing what the real 1.10.3 prints in the shapes Task 5 parses:
-  `self --did|--alias|--ssh-key`; `sync --fetch <RID>` (journals, exits 0); `clone <RID> <PATH>` (`git clone -o rad <forge>/repos/<rid>/git <PATH>`); `cob list --repo --type` (ids, one per line); `cob log --repo --type xyz.radicle.issue --object --format json` (one op per line, fields `id, actions, author (key without did:key:), timestamp, parents`); `cob show --repo --type xyz.radicle.issue --object` (`{"title","state":{"status","reason"?},"thread":{"comments":{<id>:{"author","body","replyTo",..}}},"labels":[],"assignees":[]}`); `cob show --type xyz.radicle.patch` (the patches.json entry with `state` and `merges` computed); `issue open --repo -t -d` (prints `✓ Issue <id> opened` and the id on its own line, appends the op authored by identity.json); `issue comment <id> -m --repo`; `issue state --solved|--closed <id> --repo`; `patch review <id> --revision --accept|--reject -m --repo`; `inspect --delegates --repo` (one DID per line); `init --name --default-branch --public --no-confirm [PATH]` (creates a repo entry with a new rid `rad:z<22 random base58 chars>` and adds remote `rad`; prints the rid in a `Repository <rid> created` line); `id update --delegate <DID> --no-confirm --repo` (adds to delegates). Every invocation appends `{"argv": [...], "cwd": ..}` to `<state>/rad.jsonl` when `DISPATCH_FAKE_STATE` is set. Anything else exits 64 with `fake rad: unsupported: <argv>`.
+  `self --did|--alias|--ssh-key`; `sync --fetch <RID>` (journals, exits 0); `clone <RID> <PATH>` (`git clone -o rad <forge>/repos/<rid>/git <PATH>`); `cob list --repo --type` (ids, one per line); `cob log --repo --type xyz.radicle.issue --object --format json` (one op per line, fields `id, actions, author (key without did:key:), timestamp, parents`); `cob show --repo --type xyz.radicle.issue --object` (`{"title","state":{"status","reason"?},"thread":{"comments":{<id>:{"author","body","replyTo",..}}},"labels":[],"assignees":[]}`); `cob show --type xyz.radicle.patch` (the patches.json entry with `state` and `merges` computed); `issue open --repo -t -d` (prints `✓ Issue <id> opened` and the id on its own line, appends the op authored by identity.json); `issue comment <id> -m --repo`; `issue state --solved|--closed <id> --repo`; `patch review <id> --revision --accept|--reject -m --repo`; `inspect --delegates --repo` (one DID per line); `init --name --default-branch --public --no-confirm [PATH]` (creates a repo entry with a new rid `rad:z<22 random base58 chars>` and adds remote `rad`; prints the rid in a `Repository <rid> created` line); `id update --delegate <DID> --no-confirm --repo` (adds to delegates). Every invocation appends `{"argv": [...], "cwd": ..}` to `<state>/rad.jsonl` when `DOCKET_FAKE_STATE` is set. Anything else exits 64 with `fake rad: unsupported: <argv>`.
 
 - `tests/support/mod.rs`:
 
 ```rust
-pub fn fakes() -> &'static Path;                // cargo build -p dispatch-fakes --message-format=json once per test binary (OnceLock), as Gazette's support does
+pub fn fakes() -> &'static Path;                // cargo build -p docket-fakes --message-format=json once per test binary (OnceLock), as Gazette's support does
 pub struct World { pub dir: TempDir, pub forge: Forge, pub bin: PathBuf, pub work: PathBuf, pub config: PathBuf, pub state: PathBuf, pub agent: SshAgent }
 impl World {
     pub fn new() -> World;                       // symlinks fakes as bin/rad, bin/claude, bin/codex; symlinks real git, ssh-keygen, ssh-add; starts `ssh-agent -D -a <sock>` with a fresh ed25519 key whose public half goes into identity.json; creates weforge's fake repository with one commit on main and writes a config pointing at everything, deadline far away, timer hour of now
     pub fn config_with(&self, edit: impl FnOnce(&mut toml::Table)) -> PathBuf;
-    pub fn dispatch(&self) -> Command;           // env_clear, PATH=bin, HOME, GIT_CONFIG_NOSYSTEM=1, SSH_AUTH_SOCK, DISPATCH_FAKE_FORGE, DISPATCH_FAKE_STATE
-    pub fn run(&self, date: &str) -> std::process::Output;   // dispatch run --config --date
+    pub fn docket(&self) -> Command;           // env_clear, PATH=bin, HOME, GIT_CONFIG_NOSYSTEM=1, SSH_AUTH_SOCK, DOCKET_FAKE_FORGE, DOCKET_FAKE_STATE
+    pub fn run(&self, date: &str) -> std::process::Output;   // docket run --config --date
     pub fn ledger(&self) -> PathBuf;             // <work>/ledger
     pub fn plan(&self, plan: serde_json::Value); // writes plan.json
     pub fn rad_calls(&self) -> Vec<Vec<String>>;
@@ -342,7 +342,7 @@ impl World {
 }
 ```
 
-- [ ] **Step 1: Write the failing tests** (`crates/dispatch-fakes/tests/rad.rs`)
+- [ ] **Step 1: Write the failing tests** (`crates/docket-fakes/tests/rad.rs`)
 
 ```rust
 fn cob_log_prints_one_operation_per_line_with_its_author_key()
@@ -353,7 +353,7 @@ fn an_unsupported_command_exits_64()
 ```
 
 - [ ] **Step 2: Run to verify they fail** — FAIL to compile.
-- [ ] **Step 3: Implement `forge.rs`, `rad.rs`, `main.rs`, and `tests/support/mod.rs`** (the support module compiles even though no test in `dispatch` uses it yet; mark unused items `#[allow(dead_code)]` only inside support).
+- [ ] **Step 3: Implement `forge.rs`, `rad.rs`, `main.rs`, and `tests/support/mod.rs`** (the support module compiles even though no test in `docket` uses it yet; mark unused items `#[allow(dead_code)]` only inside support).
 - [ ] **Step 4: Run the tests** — PASS.
 - [ ] **Step 5: Commit**
 
@@ -366,9 +366,9 @@ git add -A && git commit -m "Fake the forge and the rad command for tests"
 ### Task 5: Reading the forge
 
 **Files:**
-- Create: `crates/dispatch/src/forge/mod.rs`, `crates/dispatch/src/forge/rad.rs`, `crates/dispatch/src/forge/issue.rs`, `crates/dispatch/src/forge/patch.rs`
-- Create: `crates/dispatch/tests/fixtures/issue-log.jsonl`, `issue-show.json`, `patch-show.json` (captured from the real `rad` 1.10.3 against `weforge`: issue `2df00e70f4e5c30ed3211890c5b3d179e989b057` and the patch `cob list` prints first; the capture is part of this step)
-- Test: `crates/dispatch/tests/forge.rs`
+- Create: `crates/docket/src/forge/mod.rs`, `crates/docket/src/forge/rad.rs`, `crates/docket/src/forge/issue.rs`, `crates/docket/src/forge/patch.rs`
+- Create: `crates/docket/tests/fixtures/issue-log.jsonl`, `issue-show.json`, `patch-show.json` (captured from the real `rad` 1.10.3 against `weforge`: issue `2df00e70f4e5c30ed3211890c5b3d179e989b057` and the patch `cob list` prints first; the capture is part of this step)
+- Test: `crates/docket/tests/forge.rs`
 
 **Interfaces:**
 
@@ -433,9 +433,9 @@ git add -A && git commit -m "Read issues and patches from the forge"
 ### Task 6: The tool server and the write bound
 
 **Files:**
-- Create: `crates/dispatch/src/tools/mod.rs`, `crates/dispatch/src/tools/protocol.rs` (copied from Gazette, `serverInfo.name` = `dispatch`), `crates/dispatch/src/tools/args.rs` (`schema_for` copied; the argument types below), `crates/dispatch/src/tools/bound.rs`, `crates/dispatch/src/tools/session.rs`
-- Modify: `crates/dispatch/src/cli.rs` (`Tools { session }` runs the server)
-- Test: `crates/dispatch/tests/tools.rs`
+- Create: `crates/docket/src/tools/mod.rs`, `crates/docket/src/tools/protocol.rs` (copied from Gazette, `serverInfo.name` = `docket`), `crates/docket/src/tools/args.rs` (`schema_for` copied; the argument types below), `crates/docket/src/tools/bound.rs`, `crates/docket/src/tools/session.rs`
+- Modify: `crates/docket/src/cli.rs` (`Tools { session }` runs the server)
+- Test: `crates/docket/tests/tools.rs`
 
 **Interfaces:**
 - `session.rs`: the tool server reads `<session>/tools.json`:
@@ -498,7 +498,7 @@ pub fn may_write(record: &TriageRecord, history: &IssueHistory, me: &str, answer
 Schema tests (unit, in `args.rs`), copied in form from Gazette: every tool schema has `additionalProperties: false`, a description on every property, no `$ref` or `$defs`.
 
 ```rust
-// tests/tools.rs, driving `dispatch tools --session <dir>` over stdio with newline-delimited JSON-RPC
+// tests/tools.rs, driving `docket tools --session <dir>` over stdio with newline-delimited JSON-RPC
 fn initialize_then_tools_list_names_only_the_roles_tools()        // triage session → file_triage, file_escalation; no record_outcome
 fn file_triage_writes_the_record_and_answers_its_path()
 fn file_triage_outside_the_sessions_scope_lists_every_problem()  // two problems in one answer, isError true
@@ -527,20 +527,20 @@ git add -A && git commit -m "Serve the workers' tools and bound every write to a
 ### Task 7: Launching a worker: bindings, guards, timeout, served model
 
 **Files:**
-- Create: `crates/dispatch/src/launch/mod.rs`, `crates/dispatch/src/launch/bindings.rs`, `crates/dispatch/src/launch/guards.rs`, `crates/dispatch/src/launch/attempt.rs`
-- Create: `crates/dispatch-fakes/src/harness.rs`, `crates/dispatch-fakes/src/tools.rs` (MCP client, copied in shape from gazette-fakes)
-- Test: `crates/dispatch/tests/launch.rs`
+- Create: `crates/docket/src/launch/mod.rs`, `crates/docket/src/launch/bindings.rs`, `crates/docket/src/launch/guards.rs`, `crates/docket/src/launch/attempt.rs`
+- Create: `crates/docket-fakes/src/harness.rs`, `crates/docket-fakes/src/tools.rs` (MCP client, copied in shape from gazette-fakes)
+- Test: `crates/docket/tests/launch.rs`
 
 **Interfaces:**
-- `bindings.rs` (from Gazette's, server name `dispatch`):
+- `bindings.rs` (from Gazette's, server name `docket`):
 
 ```rust
-pub struct ToolServer { pub command: PathBuf, pub args: Vec<String> }   // dispatch tools --session <dir>
-impl ToolServer { pub fn for_session(dispatch: &Path, session: &Path) -> ToolServer; pub fn claude_config(&self) -> serde_json::Value; }
+pub struct ToolServer { pub command: PathBuf, pub args: Vec<String> }   // docket tools --session <dir>
+impl ToolServer { pub fn for_session(docket: &Path, session: &Path) -> ToolServer; pub fn claude_config(&self) -> serde_json::Value; }
 pub fn argv(binding: &Binding, attempt: &Path, tools: &ToolServer) -> Vec<OsString>;
 ```
 
-  Claude: `claude --print --dangerously-skip-permissions --model <m> --effort <e> --output-format stream-json --verbose --mcp-config <attempt>/mcp.json --strict-mcp-config`. Codex: `codex exec --dangerously-bypass-approvals-and-sandbox --model <m> -c model_reasoning_effort="<e>" --json --output-last-message <attempt>/last-message.txt -c mcp_servers.dispatch.command=<json string> -c mcp_servers.dispatch.args=<json array> -c mcp_servers.dispatch.required=true`. Prompt on stdin.
+  Claude: `claude --print --dangerously-skip-permissions --model <m> --effort <e> --output-format stream-json --verbose --mcp-config <attempt>/mcp.json --strict-mcp-config`. Codex: `codex exec --dangerously-bypass-approvals-and-sandbox --model <m> -c model_reasoning_effort="<e>" --json --output-last-message <attempt>/last-message.txt -c mcp_servers.docket.command=<json string> -c mcp_servers.docket.args=<json array> -c mcp_servers.docket.required=true`. Prompt on stdin.
 
 - `guards.rs`:
 
@@ -555,12 +555,12 @@ pub const UNGUARDED_HOOKS: &str = "/var/empty";   // the works' own pushes pass 
 
 ```sh
 #!/bin/sh
-# dispatch's rad shim: issue and identity writes are the works' own acts.
+# docket's rad shim: issue and identity writes are the works' own acts.
 for a in "$@"; do
   case "$a" in
     -*) continue ;;
     issue|id)
-      echo "dispatch: 'rad $a' is refused in a worker. The works makes issue and identity writes from your filed result; report what you needed in your result instead." >&2
+      echo "docket: 'rad $a' is refused in a worker. The works makes issue and identity writes from your filed result; report what you needed in your result instead." >&2
       exit 125 ;;
     *) break ;;
   esac
@@ -572,13 +572,13 @@ exec "__REAL_RAD__" "$@"
 
 ```sh
 #!/bin/sh
-# dispatch's pre-push hook: a worker opens and revises patches; merging is the works' act.
+# docket's pre-push hook: a worker opens and revises patches; merging is the works' act.
 status=0
 while read -r local_ref local_sha remote_ref remote_sha; do
   case "$remote_ref" in
     refs/patches|refs/heads/patches/*) ;;
     *)
-      echo "dispatch: pushing to $remote_ref is refused in a worker; only refs/patches and refs/heads/patches/* may be pushed. Report this refusal in your result." >&2
+      echo "docket: pushing to $remote_ref is refused in a worker; only refs/patches and refs/heads/patches/* may be pushed. Report this refusal in your result." >&2
       status=1 ;;
   esac
 done
@@ -590,7 +590,7 @@ exit $status
 ```rust
 pub struct Launch { pub role: Role, pub binding: Binding, pub cwd: PathBuf, pub prompt: String, pub session: PathBuf, pub env: Vec<(OsString, OsString)>, pub timeout: Duration, pub issue: Option<String> }
 pub enum Finished { Done { last_message: String, served: ServedModel }, Failed { reason: String }, Stopped { after: Duration } }
-pub fn run(launch: &Launch, dispatch: &Path, interrupt: &Interrupt, record: &mut Vec<LaunchRecord>) -> Result<Finished>;
+pub fn run(launch: &Launch, docket: &Path, interrupt: &Interrupt, record: &mut Vec<LaunchRecord>) -> Result<Finished>;
 pub fn served_model(stdout_jsonl: &str, harness: Harness, requested: &str) -> ServedModel;
 pub fn clear_stale_git_locks(worktree: &Path) -> Result<Vec<PathBuf>>;   // removes *.lock under `git rev-parse --git-dir` and `--git-common-dir`
 ```
@@ -612,13 +612,13 @@ pub fn clear_stale_git_locks(worktree: &Path) -> Result<Vec<PathBuf>>;   // remo
 {"served_model": "some-other-model"}                                              // the init event names this model instead of the requested one
 ```
 
-  Then prints the harness's output: Claude `{"type":"system","subtype":"init","model":…,"mcp_servers":[{"name":"dispatch","status":"connected"}]}` then `{"type":"result","result":"<text>"}`; Codex `{"type":"thread.started"}`, `{"type":"turn.completed"}` and writes `--output-last-message`.
+  Then prints the harness's output: Claude `{"type":"system","subtype":"init","model":…,"mcp_servers":[{"name":"docket","status":"connected"}]}` then `{"type":"result","result":"<text>"}`; Codex `{"type":"thread.started"}`, `{"type":"turn.completed"}` and writes `--output-last-message`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
 fn claude_argv_passes_the_strict_mcp_config()
-fn codex_argv_passes_the_dispatch_server_as_config_overrides()
+fn codex_argv_passes_the_docket_server_as_config_overrides()
 fn the_shim_refuses_rad_issue_and_rad_id_with_exit_125()          // run <guards>/bin/rad issue list with a fake real rad; also `rad -q id list`
 fn the_shim_passes_patch_and_other_subcommands_through()
 fn the_hook_refuses_a_push_to_the_target_branch()                 // an armed clone pushing HEAD:refs/heads/main to the bare remote: exit non-zero, remote ref unchanged
@@ -643,8 +643,8 @@ git add -A && git commit -m "Launch guarded workers and check the model they wer
 ### Task 8: Static routing
 
 **Files:**
-- Create: `crates/dispatch/src/routing.rs`
-- Test: unit tests in the module, plus `crates/dispatch/tests/routing.rs` for the Git part
+- Create: `crates/docket/src/routing.rs`
+- Test: unit tests in the module, plus `crates/docket/tests/routing.rs` for the Git part
 
 **Interfaces:**
 
@@ -683,8 +683,8 @@ git add -A && git commit -m "Route a patch by the paths it changes and its size"
 ### Task 9: The ledger's Git: creation, signed commits, fetch, rebase, push
 
 **Files:**
-- Create: `crates/dispatch/src/ledger/git.rs`, `crates/dispatch/src/ledger/readme.rs`
-- Test: `crates/dispatch/tests/ledger_git.rs`
+- Create: `crates/docket/src/ledger/git.rs`, `crates/docket/src/ledger/readme.rs`
+- Test: `crates/docket/tests/ledger_git.rs`
 
 **Interfaces:**
 
@@ -701,13 +701,13 @@ pub enum Published { Pushed { head: String }, Conflict { paths: Vec<String> } }
 pub fn readme_text(loop_name: &str, works_rid: &str) -> String;
 ```
 
-  Creation: `git init -b main <work>/ledger`, write `README.md` (how to read the briefing, how to answer an escalation, how to record a correction: the formats Task 11 and the spec's question 6 fix), `index.md` placeholder, an initial signed commit `Found the dispatch ledger`, `rad.init_repository` for `weforge-dispatch-ledger`, then `rad.add_delegate(rid, config.ledger.operator_did)`. Every git command runs with `-c gpg.format=ssh -c user.signingkey=key::<signing_key> -c user.name=Dispatch -c user.email=dispatch@weforge.build -c maintenance.auto=false -c gc.auto=0`, `RAD_HOME`, and `SSH_AUTH_SOCK` when set. `publish`: `git fetch rad main`; if `rad/main` is not an ancestor of `HEAD`, `git rebase rad/main`; on conflict `git rebase --abort` and return `Conflict` with `git diff --name-only --diff-filter=U` taken before the abort; then `git push -o no-sync rad main:main`, read back `git ls-remote rad refs/heads/main` equals `HEAD`.
+  Creation: `git init -b main <work>/ledger`, write `README.md` (how to read the briefing, how to answer an escalation, how to record a correction: the formats Task 11 and the spec's question 6 fix), `index.md` placeholder, an initial signed commit `Found the docket ledger`, `rad.init_repository` for `weforge-docket-ledger`, then `rad.add_delegate(rid, config.ledger.operator_did)`. Every git command runs with `-c gpg.format=ssh -c user.signingkey=key::<signing_key> -c user.name=Docket -c user.email=docket@weforge.build -c maintenance.auto=false -c gc.auto=0`, `RAD_HOME`, and `SSH_AUTH_SOCK` when set. `publish`: `git fetch rad main`; if `rad/main` is not an ancestor of `HEAD`, `git rebase rad/main`; on conflict `git rebase --abort` and return `Conflict` with `git diff --name-only --diff-filter=U` taken before the abort; then `git push -o no-sync rad main:main`, read back `git ls-remote rad refs/heads/main` equals `HEAD`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
-fn a_first_run_creates_the_ledger_with_two_delegates()        // World: open_or_create; forge repo exists with name weforge-dispatch-ledger; delegates = [dispatch, operator]
-fn commits_are_signed_by_the_loops_key()                       // git verify-commit with an allowed-signers file naming dispatch@weforge.build
+fn a_first_run_creates_the_ledger_with_two_delegates()        // World: open_or_create; forge repo exists with name weforge-docket-ledger; delegates = [docket, operator]
+fn commits_are_signed_by_the_loops_key()                       // git verify-commit with an allowed-signers file naming docket@weforge.build
 fn publish_rebases_onto_an_operator_commit_and_pushes_both()   // operator clone adds escalations/esc-x/answer-1.md and pushes; works commits index.md; publish → Pushed; remote log has both
 fn a_conflicting_answer_file_stops_publication_without_force() // both sides edit the same path → Conflict naming it; remote head unchanged
 fn commit_all_with_nothing_changed_commits_nothing()
@@ -727,22 +727,22 @@ git add -A && git commit -m "Keep the ledger in a signed, two-delegate Radicle r
 ### Task 10: The run: lock, journal, deadline, sync, and a quiet-night briefing
 
 **Files:**
-- Create: `crates/dispatch/src/run/mod.rs`, `crates/dispatch/src/run/lock.rs`, `crates/dispatch/src/run/clock.rs`, `crates/dispatch/src/run/sync.rs`, `crates/dispatch/src/run/brief.rs` (minimal: counts and standing items; Task 14 completes it)
-- Modify: `crates/dispatch/src/cli.rs` (`Run`, `Inspect`)
-- Test: `crates/dispatch/tests/run.rs`
+- Create: `crates/docket/src/run/mod.rs`, `crates/docket/src/run/lock.rs`, `crates/docket/src/run/clock.rs`, `crates/docket/src/run/sync.rs`, `crates/docket/src/run/brief.rs` (minimal: counts and standing items; Task 14 completes it)
+- Modify: `crates/docket/src/cli.rs` (`Run`, `Inspect`)
+- Test: `crates/docket/tests/run.rs`
 
 **Interfaces:**
 
 ```rust
-pub struct Run { pub config: Config, pub catalog: Catalog, pub date: Date, pub journal: RunJournal, pub ledger: Ledger, pub ledger_git: LedgerGit, pub rad: Rad, pub guards: Guards, pub interrupt: Interrupt, pub dispatch_bin: PathBuf }
+pub struct Run { pub config: Config, pub catalog: Catalog, pub date: Date, pub journal: RunJournal, pub ledger: Ledger, pub ledger_git: LedgerGit, pub rad: Rad, pub guards: Guards, pub interrupt: Interrupt, pub docket_bin: PathBuf }
 pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8>;       // exit code
 impl Run { pub fn past_deadline(&self) -> bool; pub fn stage_done(&self, stage: Stage) -> bool; pub fn finish_stage(&mut self, stage: Stage, notes: Vec<String>) -> Result<()>; /* writes journal, commit_all("Record the <stage> stage of <date>") */ }
-pub mod lock { pub struct Lock(File); pub fn take(work: &Path) -> Result<Option<Lock>>; }   // <work>/.dispatch.lock via File::try_lock; None when held
+pub mod lock { pub struct Lock(File); pub fn take(work: &Path) -> Result<Option<Lock>>; }   // <work>/.docket.lock via File::try_lock; None when held
 pub mod clock { pub fn deadline(date: Date, run: &RunConfig) -> OffsetDateTime; pub fn today_utc() -> Date; }
 pub mod sync { pub fn run(r: &mut Run) -> Result<()>; }   // for each repository: rad sync --fetch; clone into <work>/repos/<name> if absent (then guards.arm); git -C clone fetch rad; record open issue ids in the stage notes; `ledger_git.fetch()` and a fast-forward of the ledger checkout to `rad/main` when it is behind
 ```
 
-  Exit codes: 0 every stage complete; 1 complete with unfinished work (`journal.unfinished` non-empty, or the deadline stopped launches); 2 configuration or command error before the run began; 3 the briefing could not be committed and pushed. A held lock prints `a dispatch run holds <work>/.dispatch.lock; this firing does nothing` and exits 0. `run` for a date whose journal is complete re-renders nothing and exits with the journal's code. Resume: an incomplete journal continues at the first stage not in `journal.stages`. `inspect` prints the config path, work path, ledger RID, the last journal's date and completeness, and whether the lock is held.
+  Exit codes: 0 every stage complete; 1 complete with unfinished work (`journal.unfinished` non-empty, or the deadline stopped launches); 2 configuration or command error before the run began; 3 the briefing could not be committed and pushed. A held lock prints `a docket run holds <work>/.docket.lock; this firing does nothing` and exits 0. `run` for a date whose journal is complete re-renders nothing and exits with the journal's code. Resume: an incomplete journal continues at the first stage not in `journal.stages`. `inspect` prints the config path, work path, ledger RID, the last journal's date and completeness, and whether the lock is held.
 
   The Brief stage in this task renders the fixed six headings with "None." and the header line, writes `briefings/<date>.md`, `index.md`, `commit_all`, `publish`; a `Conflict` or push failure sets exit 3.
 
@@ -771,8 +771,8 @@ git add -A && git commit -m "Run the fixed cycle under a lock with a journal and
 ### Task 11: Reconcile: answers, invalidation, deferral conditions, solved by others
 
 **Files:**
-- Create: `crates/dispatch/src/run/reconcile.rs`, `crates/dispatch/src/run/answers.rs`, `crates/dispatch/src/run/revisit.rs`
-- Test: `crates/dispatch/tests/reconcile.rs`
+- Create: `crates/docket/src/run/reconcile.rs`, `crates/docket/src/run/answers.rs`, `crates/docket/src/run/revisit.rs`
+- Test: `crates/docket/tests/reconcile.rs`
 
 **Interfaces:**
 
@@ -825,9 +825,9 @@ git add -A && git commit -m "Reconcile answers, changed issues and due deferrals
 ### Task 12: Triage: the worker, coverage, and the works' route and clarify writes
 
 **Files:**
-- Create: `crates/dispatch/src/run/triage.rs`, `skills/triage.md`, `skills/repair.md`
-- Modify: `crates/dispatch/src/doctrine.rs` (`TRIAGE: &str`, `REPAIR: &str` via `include_str!`)
-- Test: `crates/dispatch/tests/triage.rs`
+- Create: `crates/docket/src/run/triage.rs`, `skills/triage.md`, `skills/repair.md`
+- Modify: `crates/docket/src/doctrine.rs` (`TRIAGE: &str`, `REPAIR: &str` via `include_str!`)
+- Test: `crates/docket/tests/triage.rs`
 
 **Interfaces:**
 
@@ -871,9 +871,9 @@ git add -A && git commit -m "Triage every new or invalidated issue and make the 
 ### Task 13: Execute: implement, route, ship, merge, verify, resolve
 
 **Files:**
-- Create: `crates/dispatch/src/run/execute.rs`, `crates/dispatch/src/run/merge.rs`, `crates/dispatch/src/run/checks.rs`, `skills/implement.md`, `skills/implement-repair.md`, `skills/ship.md`, `skills/ship-rebase.md`
-- Modify: `crates/dispatch/src/doctrine.rs`
-- Test: `crates/dispatch/tests/execute.rs`
+- Create: `crates/docket/src/run/execute.rs`, `crates/docket/src/run/merge.rs`, `crates/docket/src/run/checks.rs`, `skills/implement.md`, `skills/implement-repair.md`, `skills/ship.md`, `skills/ship-rebase.md`
+- Modify: `crates/docket/src/doctrine.rs`
+- Test: `crates/docket/tests/execute.rs`
 
 **Interfaces:**
 
@@ -894,7 +894,7 @@ pub fn run_all(repo: &Repository, worktree: &Path, timeout: Duration) -> Result<
 
   Steps, each a `Step` value persisted before the next begins:
 
-  1. `Implement`: `git -C clone fetch rad`; `git worktree add <work>/worktrees/<name>/<issue short> -b dispatch/<issue short> rad/<target>` (reuse when it exists); launch `Role::Implement` with `skills/implement.md`: print-mode notice, `- role: implement`, `- session:`, `- issue: <id>` and its file, the triage record, the corrections, the repository's instructions by path, and the brief from spec question 7 step 1 (documentation in the same patch, `Resolves issue <ID>.` in the description, the description carries what was asked, why routine under the line, what changed and why that way, how to reverse it; stop at the open patch; report through `record_outcome`; `rad issue`, `rad id` and pushes to the target are refused and must be reported, not retried). Outcome `Patch` → `execution.patch`, `Step::Routing`. `NotRoutine` → escalate with the reason, `Step::Escalated`. `Failed`, `Finished::Failed` → escalate `routine attempt failed: <reason>`, `Escalated`. `Stopped` → `Step::Stopped`, listed unfinished.
+  1. `Implement`: `git -C clone fetch rad`; `git worktree add <work>/worktrees/<name>/<issue short> -b docket/<issue short> rad/<target>` (reuse when it exists); launch `Role::Implement` with `skills/implement.md`: print-mode notice, `- role: implement`, `- session:`, `- issue: <id>` and its file, the triage record, the corrections, the repository's instructions by path, and the brief from spec question 7 step 1 (documentation in the same patch, `Resolves issue <ID>.` in the description, the description carries what was asked, why routine under the line, what changed and why that way, how to reverse it; stop at the open patch; report through `record_outcome`; `rad issue`, `rad id` and pushes to the target are refused and must be reported, not retried). Outcome `Patch` → `execution.patch`, `Step::Routing`. `NotRoutine` → escalate with the reason, `Step::Escalated`. `Failed`, `Finished::Failed` → escalate `routine attempt failed: <reason>`, `Escalated`. `Stopped` → `Step::Stopped`, listed unfinished.
   2. `Routing`: `Routing::check(clone, base, head)` on the patch's latest revision. `Hit`/`TooLarge` → escalation naming the patch and paths, `Escalated`, patch left open. `Clear` → `Step::Ship`.
   3. `Ship`: launch `Role::Ship` with `skills/ship.md`: codex-worker's required-skill lines for `<method_checkout>/weforge/skills/{method,ship,radicle,reshape}/SKILL.md`, then `- role: ship`, `- session:`, `- patch: <id>`, and the brief: run ship to the endpoint "reviewed, not merged" on this patch in this worktree; where the repository names no review practice, review the change yourself against the issue, the routine line (quoted) and the repository's instructions and checks; record an accepting or rejecting review on the revision; report through `record_outcome`. Then the works reads the forge: `accepted_by(me)` on the latest revision and no `rejected_by(me)` on it → `reviewed_revision`, `Step::Checks`; a rejection → `review_rejections += 1`; first → relaunch `Implement` in the same worktree with `skills/implement-repair.md` (the review message as the brief), then back to `Routing`; second → escalate naming the patch and the review. No review recorded → treat as a failed launch.
   4. `Checks`: `Routing::check` again on the reviewed head (a hit escalates); `checks::run_all`; failure → `check_failures += 1`; first → `Implement` repair with the failure's tail; second → escalate naming the patch and the check.
@@ -934,10 +934,10 @@ git add -A && git commit -m "Carry a routine issue from implementation to the cl
 ### Task 14: The briefing, the index and the measurements
 
 **Files:**
-- Modify: `crates/dispatch/src/run/brief.rs`
-- Create: `crates/dispatch/src/run/measure.rs`, `crates/dispatch/src/ledger/index.rs`
-- Modify: `crates/dispatch/src/cli.rs` (`Brief` re-renders from the ledger)
-- Test: `crates/dispatch/tests/brief.rs`
+- Modify: `crates/docket/src/run/brief.rs`
+- Create: `crates/docket/src/run/measure.rs`, `crates/docket/src/ledger/index.rs`
+- Modify: `crates/docket/src/cli.rs` (`Brief` re-renders from the ledger)
+- Test: `crates/docket/tests/brief.rs`
 
 **Interfaces:**
 
@@ -951,7 +951,7 @@ pub fn measurements_line(m: &Measurements) -> String;
   Briefing text, fixed order and headings:
 
 ```
-# Dispatch briefing, <date>
+# Docket briefing, <date>
 
 <Served: weforge (N open issues, T triaged this run, D deferred). Run began <HH:MM> UTC and completed every stage. | …did not complete every stage: <reasons>.>
 
@@ -983,7 +983,7 @@ fn a_standing_deferral_is_listed_once()                                        /
 fn unreadable_answers_and_unknown_identifiers_appear_under_unfinished()
 fn every_completion_is_in_the_audit_sample_when_the_share_is_one()
 fn the_measurements_line_counts_stale_untriaged_issues_and_incomplete_runs()
-fn brief_rerenders_the_same_text_from_the_ledger()                             // dispatch brief --date equals briefings/<date>.md
+fn brief_rerenders_the_same_text_from_the_ledger()                             // docket brief --date equals briefings/<date>.md
 ```
 
 - [ ] **Step 2: Run to verify they fail** — FAIL to compile.
@@ -1001,15 +1001,15 @@ git add -A && git commit -m "Render the morning briefing, the index and the meas
 
 **Files:**
 - Create: `docs/operations.md`
-- Modify: `README.md`, `config/dispatch.example.toml` (final values), `AGENTS.md` ("Where the work stands")
+- Modify: `README.md`, `config/docket.example.toml` (final values), `AGENTS.md` ("Where the work stands")
 
 **Interfaces:** none new.
 
-- [ ] **Step 1: Write `docs/operations.md`**: prerequisites (rad 1.10.3, git, claude and codex logged in, a weforge-method checkout at `method_checkout`); the config file by table; `dispatch run`, `brief`, `inspect` and their exit codes; where the ledger, clones, worktrees and run sessions live under `work`; how to read the briefing (weforge.build page of the ledger or `briefings/<date>.md` in a checkout); how to answer an escalation (the answer file format, committed signed by the operator's key and pushed); how to record a correction (`corrections/<date>-<n>.md`: issue, change, what was wrong, what the criterion should have caught); the guards and what a refused `rad issue` or push looks like in a worker's result; that a recurring correction is a patch to the routine line or `escalate_paths`; the delegate prerequisite (the loop's key on each served repository and the operator's on the ledger); and that deployment follows the Gazette guest's arrangement in weforge-infra.
+- [ ] **Step 1: Write `docs/operations.md`**: prerequisites (rad 1.10.3, git, claude and codex logged in, a weforge-method checkout at `method_checkout`); the config file by table; `docket run`, `brief`, `inspect` and their exit codes; where the ledger, clones, worktrees and run sessions live under `work`; how to read the briefing (weforge.build page of the ledger or `briefings/<date>.md` in a checkout); how to answer an escalation (the answer file format, committed signed by the operator's key and pushed); how to record a correction (`corrections/<date>-<n>.md`: issue, change, what was wrong, what the criterion should have caught); the guards and what a refused `rad issue` or push looks like in a worker's result; that a recurring correction is a patch to the routine line or `escalate_paths`; the delegate prerequisite (the loop's key on each served repository and the operator's on the ledger); and that deployment follows the Gazette guest's arrangement in weforge-infra.
 
-- [ ] **Step 2: Write `README.md`**: what dispatch is, the spec, the layout (three crates, `skills/`, `agent-types.toml`, `config/`), the checks, and a link to operations.
+- [ ] **Step 2: Write `README.md`**: what docket is, the spec, the layout (three crates, `skills/`, `agent-types.toml`, `config/`), the checks, and a link to operations.
 
-- [ ] **Step 3: A local trial against the fakes**: `World`-style but by hand: run `cargo test -p dispatch --test execute a_routine_issue_is_implemented_reviewed_merged_and_resolved -- --nocapture` and read the produced `briefings/<date>.md` from the test's temp dir (keep it with `TMPDIR` set) to check the prose reads well on a narrow terminal (`fold -w 60`). Fix wording in `brief.rs` as needed.
+- [ ] **Step 3: A local trial against the fakes**: `World`-style but by hand: run `cargo test -p docket --test execute a_routine_issue_is_implemented_reviewed_merged_and_resolved -- --nocapture` and read the produced `briefings/<date>.md` from the test's temp dir (keep it with `TMPDIR` set) to check the prose reads well on a narrow terminal (`fold -w 60`). Fix wording in `brief.rs` as needed.
 
 - [ ] **Step 4: Run every check**
 
@@ -1019,7 +1019,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add -A && git commit -m "Describe how dispatch is run, answered and corrected"
+git add -A && git commit -m "Describe how docket is run, answered and corrected"
 ```
 
 ---
@@ -1031,14 +1031,14 @@ git add -A && git commit -m "Describe how dispatch is run, answered and correcte
 - [ ] **Step 1: Register** from the repository root, as the host's key (babbie), following the existing command grammar:
 
 ```bash
-weforge init --name weforge-dispatch-works --description "The works of the issue loop: the clock, ledger, tool server and merge of dispatch"
+weforge init --name weforge-docket-works --description "The works of the issue loop: the clock, ledger, tool server and merge of docket"
 ```
 
 Expected: a public Radicle repository seeded by this node and by WeForge; the report names the RID.
 
 - [ ] **Step 2: Record the RID** in `README.md` and `AGENTS.md`, commit (`Name the repository's RID`), and push `main` with `git push -o no-sync rad main`.
 
-- [ ] **Step 3: Hand over.** The next plan is the `dispatch` guest in weforge-infra: grant, accounts, key creation and escrow, node, `dispatch-run.service` and `.timer` at 01:00 UTC, harness logins, the identity revisions adding the loop's DID as a delegate on `weforge` (signed from babbie and oreb, as the delegate-hosts memory describes), the ledger's registration on WeForge after the first run creates it, and the two-week credibility run from the spec's "Smallest credible first version".
+- [ ] **Step 3: Hand over.** The next plan is the `docket` guest in weforge-infra: grant, accounts, key creation and escrow, node, `docket-run.service` and `.timer` at 01:00 UTC, harness logins, the identity revisions adding the loop's DID as a delegate on `weforge` (signed from babbie and oreb, as the delegate-hosts memory describes), the ledger's registration on WeForge after the first run creates it, and the two-week credibility run from the spec's "Smallest credible first version".
 
 ---
 

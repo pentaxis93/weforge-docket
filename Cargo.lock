@@ -132,12 +132,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "dispatch"
+name = "docket"
 version = "0.1.0"
 dependencies = [
  "agent-launch",
  "clap",
- "dispatch-fakes",
+ "docket-fakes",
  "libc",
  "schemars",
  "serde",
@@ -151,7 +151,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "dispatch-fakes"
+name = "docket-fakes"
 version = "0.1.0"
 dependencies = [
  "serde_json",

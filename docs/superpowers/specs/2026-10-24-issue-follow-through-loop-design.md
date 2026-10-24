@@ -628,8 +628,8 @@ plans or builds, and none waits on anyone's authority. Most important first.
 
 1. **The loop's name**, which names its key alias and its two repositories,
    so it is chosen before the first run. Default: a functional engineering
-   name, as WeForge prefers for infrastructure; the independent review
-   proposed `dispatch`.
+   name, as WeForge prefers for infrastructure. The loop is named `docket`:
+   the docket of issues it follows.
 2. **The loop's key as a delegate** on `weforge` and on the ledger, and on
    each repository as it is added, keeping the threshold of one. Reason:
    merging is a delegate push. Each addition is an identity revision signed

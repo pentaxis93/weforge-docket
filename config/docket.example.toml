@@ -1,0 +1,55 @@
+# Replace the placeholders with this host's absolute paths and public IDs.
+format_version = 1
+
+[identity]
+rad_home = "/var/lib/docket/radicle"
+# A placeholder of valid form: the loop's key does not exist yet.
+did = "did:key:z6MkReplaceWithTheLoopsPublicKey"
+alias = "docket"
+
+[work]
+path = "/var/lib/docket/work"
+
+# Leave out `rid` and the works creates the ledger on its first run.
+[ledger]
+name = "weforge-docket-ledger"
+operator_did = "did:key:z6Mkj8Xj5E73628Jhxv2JgTkhWqPod7LNqZsiw9JP5kC6JBD"
+
+[run]
+timer_hour_utc = 1
+deadline_hours = 5
+worker_timeout_minutes = 45
+execution_cap = 3
+audit_one_in = 1
+size_bound = 400
+deferral_age_days = 90
+
+[harnesses]
+rad_bin = "/usr/local/bin/rad"
+method_checkout = "/var/lib/docket/method"
+
+[[repositories]]
+name = "weforge"
+rid = "rad:zyT4ocmuv2yx1aT2B9CQVwtVoFzr"
+target = "main"
+escalate_paths = [
+  "contracts/",
+  "**/Cargo.toml",
+  "**/Cargo.lock",
+  "docs/release.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  "CONTRIBUTING.md",
+  "xtask/",
+  ".claude/",
+]
+checks = [
+  ["cargo", "fmt", "--check"],
+  ["cargo", "clippy", "--all-targets", "--", "-D", "warnings"],
+  ["cargo", "test"],
+  ["cargo", "xtask", "check-versions"],
+  ["cargo", "xtask", "check-macos"],
+  ["cargo", "xtask", "check-publish"],
+]
+check_env = { CARGO_BUILD_JOBS = "2" }
+delivery = "none"
