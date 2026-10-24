@@ -397,10 +397,10 @@ fn status_line(status: &EscalationStatus) -> String {
 }
 
 /// The operator's instructions, in the format the answer reader parses.
-const ANSWER_GUIDE: &str = "\
-To answer, write a file `answer-<anything>.md` beside this one, commit it
-signed with your key and push the ledger. Its header is `key: value` lines up
-to the first blank line; the prose follows.
+pub(crate) const ANSWER_GUIDE: &str = "\
+To answer, write a file `answer-<anything>.md` in the escalation's directory,
+`escalations/<id>/`, commit it signed with your key and push the ledger. Its
+header is `key: value` lines up to the first blank line; the prose follows.
 
 `decision:` is required and is one of `routine`, `defer`, `route`, `close`
 or `withdraw`.

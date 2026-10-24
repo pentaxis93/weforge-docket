@@ -90,6 +90,18 @@ impl Rad {
         Ok(self.words(["self", "--ssh-key"])?.trim().to_string())
     }
 
+    /// The RID of the repository checked out at `path`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure of `rad inspect`.
+    pub fn repository_id(&self, path: &Path) -> Result<String> {
+        Ok(self
+            .run(&["inspect".into(), "--rid".into(), path.into()])?
+            .trim()
+            .to_string())
+    }
+
     /// Fetches the repository from the network.
     ///
     /// # Errors
