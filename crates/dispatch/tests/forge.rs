@@ -392,7 +392,7 @@ fn a_repository_is_initialized_and_cloned_through_rad() {
 }
 
 #[test]
-fn a_failing_rad_call_carries_its_stderr_and_arguments() {
+fn a_failing_rad_call_carries_the_error_rad_prints_and_its_arguments() {
     let world = World::new();
     let rad = rad(&world);
     let error = rad
@@ -401,7 +401,7 @@ fn a_failing_rad_call_carries_its_stderr_and_arguments() {
         .to_string();
     assert!(error.starts_with("rad cob show --repo rad:zyT4"), "{error}");
     assert!(error.contains("--object 0000"), "{error}");
-    assert!(error.contains("Error"), "{error}");
+    assert!(error.contains("✗ Error: "), "{error}");
 
     let missing = Rad {
         bin: world.root().join("absent"),

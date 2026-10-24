@@ -12,7 +12,8 @@ const ISSUE: &str = "xyz.radicle.issue";
 const PATCH: &str = "xyz.radicle.patch";
 
 /// Runs `rad` as the loop's identity. Each call sets `RAD_HOME`, captures the
-/// output and, when `rad` exits non-zero, fails with its stderr and arguments.
+/// output and, when `rad` exits non-zero, fails with its arguments, stderr and
+/// stdout, where rad prints its errors.
 #[derive(Clone, Debug)]
 pub struct Rad {
     pub bin: PathBuf,
@@ -51,11 +52,17 @@ impl Rad {
             .output()
             .context(|| format!("cannot run {}", self.bin.display()))?;
         if !output.status.success() {
+            // rad reports its errors on stdout and some tools it runs on stderr.
+            let reasons: Vec<_> = [&output.stderr, &output.stdout]
+                .into_iter()
+                .map(|stream| String::from_utf8_lossy(stream).trim().to_string())
+                .filter(|reason| !reason.is_empty())
+                .collect();
             return Err(Error::new(format!(
                 "{} failed ({}): {}",
                 shown(),
                 output.status,
-                String::from_utf8_lossy(&output.stderr).trim()
+                reasons.join("\n")
             )));
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())

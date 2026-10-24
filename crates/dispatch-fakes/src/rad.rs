@@ -46,7 +46,8 @@ pub fn main(args: &[String]) -> i32 {
             64
         }
         Err(Stop::Failed(message)) => {
-            eprintln!("✗ Error: {message}");
+            // Real rad prints its errors on stdout.
+            println!("✗ Error: {message}");
             1
         }
     }

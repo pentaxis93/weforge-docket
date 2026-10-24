@@ -442,6 +442,24 @@ fn the_identity_and_every_call_are_reported() {
 }
 
 #[test]
+fn a_failed_command_prints_its_error_on_stdout_as_rad_does() {
+    let world = World::new();
+    let output = world.rad(&[
+        "cob",
+        "show",
+        "--repo",
+        &world.rid,
+        "--type",
+        "xyz.radicle.issue",
+        "--object",
+        &"0".repeat(40),
+    ]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(text(&output.stdout).starts_with("✗ Error: "));
+    assert!(output.stderr.is_empty(), "{}", text(&output.stderr));
+}
+
+#[test]
 fn an_unsupported_command_exits_64() {
     let world = World::new();
     for args in [
