@@ -1544,3 +1544,35 @@ fn a_merge_past_the_deadline_still_lands_and_gets_its_closing_write() {
         IssueState::Solved
     );
 }
+
+#[test]
+fn a_follow_up_opened_without_a_recorded_id_is_not_opened_again() {
+    let s = setup();
+    let issue = s.issue(1);
+    let mut launch = implement(&issue, "docs/loop.md");
+    launch[2]["arguments"]["follow_ups"] = json!([{
+        "title": "Document the loop's name in the guide",
+        "description": "The guide still calls the loop by its old name."
+    }]);
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [launch],
+        "ship": [accept(&issue)],
+    }));
+    let today = s.today();
+    // The forge opens each issue but prints no id the works can read.
+    let unreadable_open = "[ \"$1 $2\" = \"issue open\" ] && \
+                           { \"$RAD\" \"$@\" > /dev/null; echo 'opened'; exit 0; }";
+
+    s.run_scripted(unreadable_open, today, 1);
+
+    let issues = s.rad.issue_ids(WEFORGE_RID).unwrap();
+    assert_eq!(issues.len(), 2, "the follow-up is opened once");
+    let opened = issues
+        .iter()
+        .find(|id| **id != issue)
+        .expect("the follow-up's issue");
+    let record = s.record(&issue);
+    assert_eq!(record.follow_ups[0].opened_as.as_ref(), Some(opened));
+    assert_eq!(s.execution_step(&issue), Step::Done);
+}

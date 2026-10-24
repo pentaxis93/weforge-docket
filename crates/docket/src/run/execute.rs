@@ -6,7 +6,7 @@
 
 use super::checks::{self, CheckFailure};
 use super::merge::{self, Pushed};
-use super::triage::{date, git, remove_worktree, short};
+use super::triage::{date, git, opened_before, remove_worktree, short};
 use super::{Run, sync};
 use crate::catalog::Role;
 use crate::config::{Delivery, Repository};
@@ -1111,8 +1111,11 @@ fn late(r: &mut Run, what: &str, shown: &str) -> Next {
 
 /// Opens, once each, the follow-ups the workers reported for the record's
 /// issue as new issues in its repository, naming the issue and `patch`, and
-/// records each one's id before anything else is done. One the forge did not
-/// open is listed as unfinished and opened after a later launch.
+/// records each one's id before anything else is done. An issue the loop
+/// already opened with the same title and description is taken as the
+/// follow-up's, so an open whose id went unrecorded is not repeated. One the
+/// forge did not open is listed as unfinished and opened after a later
+/// launch.
 fn open_follow_ups(
     r: &mut Run,
     repo: &Repository,
@@ -1139,7 +1142,13 @@ fn open_follow_ups(
             repo.name,
             repo.rid
         );
-        match r.rad.open_issue(&repo.rid, &follow_up.title, &description) {
+        let me = &r.config.identity.did;
+        let opened = match opened_before(&r.rad, &repo.rid, me, &follow_up.title, &description) {
+            Ok(Some(id)) => Ok(id),
+            Ok(None) => r.rad.open_issue(&repo.rid, &follow_up.title, &description),
+            Err(error) => Err(error),
+        };
+        match opened {
             Ok(id) => {
                 record.follow_ups[index].opened_as = Some(id);
                 r.ledger.write_triage(record)?;

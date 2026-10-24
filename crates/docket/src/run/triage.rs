@@ -618,8 +618,8 @@ fn route(r: &Run, repo: &Repository, mut record: TriageRecord) -> Result<Made> {
 
 /// The issue the loop already opened in `rid` with this title and
 /// description, as when an earlier route opened it and could not close its
-/// source.
-fn opened_before(
+/// source, or an earlier follow-up was opened but its id not recorded.
+pub(super) fn opened_before(
     rad: &Rad,
     rid: &str,
     me: &str,
