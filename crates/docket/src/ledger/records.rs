@@ -172,6 +172,20 @@ pub struct Execution {
     pub target_moves: u8,
     #[serde(with = "ymd")]
     pub run: Date,
+    /// The ship worker launched since the last implementation launch, whose
+    /// review is the only one by the loop's key that counts.
+    #[serde(default)]
+    pub ship_launch: Option<ShipLaunch>,
+}
+
+/// The revision a ship launch started from, and whether the loop's key had
+/// already reviewed it then, in which case only a revision published after
+/// it can carry that launch's review.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct ShipLaunch {
+    pub revision: String,
+    pub already_reviewed: bool,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,6 +373,17 @@ mod tests {
             serde_json::from_value::<Outcome>(serde_json::to_value(&outcome).unwrap()).unwrap(),
             outcome
         );
+    }
+
+    #[test]
+    fn an_execution_without_a_ship_launch_reads_with_none() {
+        let execution: Execution = serde_json::from_value(json!({
+            "worktree": "/work/wt", "step": "ship", "patch": "p", "reviewed_revision": null,
+            "merged_commit": null, "review_rejections": 0, "check_failures": 0,
+            "target_moves": 0, "run": "2026-10-24"
+        }))
+        .unwrap();
+        assert_eq!(execution.ship_launch, None);
     }
 
     #[test]

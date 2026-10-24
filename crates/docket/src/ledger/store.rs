@@ -451,8 +451,8 @@ For example:
 mod tests {
     use super::super::records::Invalidation;
     use super::super::records::{
-        Execution, FollowUp, IssueWrite, Outcome, PriorOutcome, RecordStatus, Revisit, Step,
-        WriteKind,
+        Execution, FollowUp, IssueWrite, Outcome, PriorOutcome, RecordStatus, Revisit, ShipLaunch,
+        Step, WriteKind,
     };
     use super::*;
     use time::macros::{date, datetime};
@@ -508,6 +508,10 @@ mod tests {
                 check_failures: 0,
                 target_moves: 2,
                 run: date!(2026 - 10 - 25),
+                ship_launch: Some(ShipLaunch {
+                    revision: "r1".to_string(),
+                    already_reviewed: false,
+                }),
             }),
             follow_ups: vec![FollowUp {
                 title: "More".to_string(),

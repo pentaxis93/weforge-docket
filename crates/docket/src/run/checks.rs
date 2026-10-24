@@ -120,8 +120,7 @@ fn run_one(
             break Some(status);
         }
         if Instant::now() >= deadline {
-            let _ = child.kill();
-            let _ = child.wait();
+            stop_group(&mut child);
             break None;
         }
         std::thread::sleep(POLL);
@@ -154,6 +153,25 @@ fn run_one(
                 .to_string(),
         }),
     })
+}
+
+/// Kills the check's whole process group, which it leads, so nothing it
+/// started keeps running in the worktree, and reaps the leader. `kill` is
+/// asked to signal the group; when it cannot be run, the leader alone is
+/// killed.
+fn stop_group(child: &mut std::process::Child) {
+    let group = format!("-{}", child.id());
+    let killed = Command::new("kill")
+        .args(["-KILL", "--", &group])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !killed {
+        let _ = child.kill();
+    }
+    let _ = child.wait();
 }
 
 /// The last lines of `text`.
@@ -230,6 +248,27 @@ mod tests {
             run_all(&repo, dir.path(), Duration::from_secs(30)).unwrap(),
             Ok(())
         );
+    }
+
+    #[test]
+    fn a_check_past_the_timeout_is_stopped_with_everything_it_started() {
+        let dir = tempfile::tempdir().unwrap();
+        let repo = repo(&[&["sh", "-c", "sleep 30 & echo $! > child; wait"]], &[]);
+        let failure = run_all(&repo, dir.path(), Duration::from_millis(500))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(failure.status, -1);
+        let child = std::fs::read_to_string(dir.path().join("child")).unwrap();
+        let proc = Path::new("/proc").join(child.trim());
+        let gone = Instant::now() + Duration::from_secs(5);
+        // A killed child no init process has reaped yet is a zombie, which
+        // runs nothing.
+        while proc.exists()
+            && !std::fs::read_to_string(proc.join("stat")).is_ok_and(|stat| stat.contains(") Z "))
+        {
+            assert!(Instant::now() < gone, "the check's child is still running");
+            std::thread::sleep(POLL);
+        }
     }
 
     #[test]

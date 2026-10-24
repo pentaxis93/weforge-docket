@@ -278,17 +278,22 @@ impl Worker<'_> {
         )
     }
 
-    /// Opens a patch of `HEAD` over its merge base with the target and pushes
-    /// it to the patch's branch, as `git push rad HEAD:refs/patches` would.
+    /// Opens a patch of `HEAD` over its merge base with the target, or over
+    /// the commit its `base` names as `-o patch.base` would, and pushes it to
+    /// the patch's branch, as `git push rad HEAD:refs/patches` would.
     fn push_patch(&mut self, patch: &Value) -> Result<(), String> {
         let title = patch["title"].as_str().unwrap_or("A patch");
         let description = patch["description"].as_str().unwrap_or_default();
         let checkout = Checkout::here()?;
+        let base = match patch["base"].as_str() {
+            Some(named) => text_of(&git(&["rev-parse", named])?)?,
+            None => checkout.base.clone(),
+        };
         let id = checkout.forge.open_patch(
             &checkout.rid,
             &checkout.did,
             title,
-            &checkout.base,
+            &base,
             &checkout.head,
             description,
         );

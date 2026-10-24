@@ -17,7 +17,7 @@ use crate::json;
 use crate::launch::{self, Finished, Launch};
 use crate::ledger::records::{
     Completion, Escalation, EscalationStatus, Execution, FORMAT_VERSION, Invalidation, Outcome,
-    PriorOutcome, RecordStatus, Stage, Step, TriageRecord, WriteKind,
+    PriorOutcome, RecordStatus, ShipLaunch, Stage, Step, TriageRecord, WriteKind,
 };
 use crate::routing::{self, Routing};
 use crate::tools::args::{ResolveIssue, WorkResult};
@@ -185,6 +185,7 @@ fn prepare(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<
                 check_failures: 0,
                 target_moves: 0,
                 run: r.date,
+                ship_launch: None,
             });
             r.ledger.write_triage(record)?;
         }
@@ -195,12 +196,13 @@ fn prepare(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<
 /// Step 1: the implementation worker opens the patch, or repairs the open
 /// one with the brief a rejection or a failed check left. A patch the loop
 /// already opened for the issue, as by a worker that died after pushing it,
-/// is continued without a launch.
+/// is continued without a launch, and one a launch opened without reporting
+/// it is named in what follows.
 fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Next> {
     let shown = shown(repo, record);
     let under_repair = execution(record)?.patch.clone();
     if under_repair.is_none()
-        && let Some(patch) = open_patch_for(r, repo, &record.issue)?
+        && let Some(patch) = open_patch_for(r, repo, record)?
     {
         let execution = execution_mut(record)?;
         execution.patch = Some(patch);
@@ -233,6 +235,10 @@ fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Resul
         });
         prompt = repair_prompt(&prompt, patch, &brief);
     }
+    // A ship launch's review counts only until the implementation worker,
+    // which holds the same key, runs again.
+    execution_mut(record)?.ship_launch = None;
+    r.ledger.write_triage(record)?;
     let finished = launch_worker(
         r,
         Role::Implement,
@@ -244,7 +250,18 @@ fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Resul
     let reported = reported(&session, &record.issue)?;
     let patch = match &reported {
         Some(WorkResult::Patch { patch, .. }) => Some(patch.clone()),
-        _ => under_repair.clone(),
+        _ if under_repair.is_some() => under_repair.clone(),
+        _ => {
+            // A patch the launch pushed without reporting it is the
+            // execution's, so an escalation names it and no later execution
+            // takes it up.
+            let found = open_patch_for(r, repo, record)?;
+            if found.is_some() {
+                execution_mut(record)?.patch.clone_from(&found);
+                r.ledger.write_triage(record)?;
+            }
+            found
+        }
     };
     open_follow_ups(r, repo, record, patch.as_deref())?;
     match finished {
@@ -303,8 +320,9 @@ fn route(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Ne
 
 /// Step 3: the ship worker reshapes and reviews the patch, or, when a moved
 /// target sent the reviewed patch back, rebases it and reviews it again;
-/// then the works reads the review from the forge. A review an earlier
-/// launch already recorded on the latest revision is read without a launch.
+/// then the works reads the review from the forge. Only a review the ship
+/// launch recorded in the execution made counts; one an earlier launch made
+/// on the latest revision is read without another launch.
 fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Next> {
     let shown = shown(repo, record);
     let patch = patch_of(record)?;
@@ -316,11 +334,12 @@ fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Nex
     if let Some(raise) = unusable(r, record, &state) {
         return escalate(r, repo, record, raise);
     }
-    let latest = state.latest();
+    let latest = state.latest().clone();
     if rebasing.as_deref() != Some(latest.id.as_str())
-        && let Some(review) = review_by(latest, &me)
+        && let Some(review) = launched_review(execution(record)?, &state, &me)
     {
-        return reviewed(r, repo, record, &patch, &latest.clone(), &review.clone());
+        let review = review.clone();
+        return reviewed(r, repo, record, &patch, &latest, &review);
     }
     if r.past_deadline() {
         return Ok(late(r, "the review", &shown));
@@ -342,6 +361,11 @@ fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Nex
     if rebasing.is_some() {
         prompt = rebase_prompt(&prompt, &patch, &repo.target);
     }
+    execution_mut(record)?.ship_launch = Some(ShipLaunch {
+        revision: latest.id.clone(),
+        already_reviewed: review_by(&latest, &me).is_some(),
+    });
+    r.ledger.write_triage(record)?;
     let finished = launch_worker(r, Role::Ship, &session, &worktree, prompt, &record.issue)?;
     let reported = reported(&session, &record.issue)?;
     open_follow_ups(r, repo, record, Some(&patch))?;
@@ -350,13 +374,16 @@ fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Nex
     }
     let state = r.rad.patch(&repo.rid, &patch)?;
     let latest = state.latest().clone();
-    if rebasing.as_deref() != Some(latest.id.as_str())
-        && let Some(review) = review_by(&latest, &me).cloned()
-    {
+    if let Some(review) = launched_review(execution(record)?, &state, &me) {
+        let review = review.clone();
         return reviewed(r, repo, record, &patch, &latest, &review);
     }
     let why = match (finished, reported) {
         (Finished::Failed { reason }, _) => format!("the ship worker failed: {reason}"),
+        _ if review_by(&latest, &me).is_some() => format!(
+            "revision {} of patch {patch} carries a review by the loop's key that no ship launch made, so it cannot be reviewed independently",
+            latest.id
+        ),
         (_, Some(WorkResult::Failed { reason } | WorkResult::NotRoutine { reason })) => {
             format!("the ship worker recorded no review: {reason}")
         }
@@ -653,6 +680,7 @@ impl Raise {
         record: &TriageRecord,
         patch: &str,
         revision: &Revision,
+        base: &str,
         verdict: &routing::Verdict,
         size_bound: u32,
     ) -> Raise {
@@ -676,9 +704,10 @@ impl Raise {
                 record.issue
             ),
             evidence: format!(
-                "Static routing of revision {} of patch {patch} ({}..{}) found that it {found}. \
-                 The works merges no such patch; it is left open.",
-                revision.id, revision.base, revision.head
+                "Static routing of revision {} of patch {patch}, from its merge base with the \
+                 target ({base}) to its head ({}), found that it {found}. The works merges no \
+                 such patch; it is left open.",
+                revision.id, revision.head
             ),
             patch: Some(patch.to_string()),
         }
@@ -835,10 +864,15 @@ fn routed(
     revision: &Revision,
 ) -> Result<Option<Raise>> {
     let size_bound = r.config.run.size_bound;
-    let verdict = Routing::from(repo, size_bound).check(clone, &revision.base, &revision.head)?;
+    // What a fast-forward lands: everything from the head's merge base with
+    // the target, whatever base the revision declares.
+    let base = merge_base(clone, &format!("rad/{}", repo.target), &revision.head)?;
+    let verdict = Routing::from(repo, size_bound).check(clone, &base, &revision.head)?;
     Ok(match verdict {
         routing::Verdict::Clear { .. } => None,
-        verdict => Some(Raise::routed(record, patch, revision, &verdict, size_bound)),
+        verdict => Some(Raise::routed(
+            record, patch, revision, &base, &verdict, size_bound,
+        )),
     })
 }
 
@@ -865,9 +899,32 @@ fn review_by<'a>(revision: &'a Revision, me: &str) -> Option<&'a Review> {
         .find(|review| review.author == me && review.verdict.is_some())
 }
 
-/// The open patch the loop opened for `issue` that no escalation names, as a
-/// worker leaves when it dies after pushing its patch.
-fn open_patch_for(r: &Run, repo: &Repository, issue: &str) -> Result<Option<String>> {
+/// The loop's review of the patch's latest revision, when the ship launch the
+/// execution records made it: the revision is the one the launch started
+/// from, unreviewed then, or one published after it. The implementation
+/// worker holds the same key, so no other review by it counts.
+fn launched_review<'a>(
+    execution: &Execution,
+    state: &'a PatchState,
+    me: &str,
+) -> Option<&'a Review> {
+    let launch = execution.ship_launch.as_ref()?;
+    let from = state
+        .revisions
+        .iter()
+        .position(|revision| revision.id == launch.revision)?;
+    let latest = state.revisions.len().checked_sub(1)?;
+    if latest < from || (latest == from && launch.already_reviewed) {
+        return None;
+    }
+    review_by(state.latest(), me)
+}
+
+/// The open patch the loop opened for the record's issue since the issue was
+/// judged routine, that no escalation names, as a worker leaves when it dies
+/// after pushing its patch. A patch of an earlier execution is never taken up.
+fn open_patch_for(r: &Run, repo: &Repository, record: &TriageRecord) -> Result<Option<String>> {
+    let issue = &record.issue;
     let escalated: Vec<String> = r
         .ledger
         .escalations()?
@@ -880,8 +937,10 @@ fn open_patch_for(r: &Run, repo: &Repository, issue: &str) -> Result<Option<Stri
             continue;
         }
         let state = r.rad.patch(&repo.rid, &id)?;
+        let opened = state.revisions.first().map(|revision| revision.timestamp);
         if state.author == r.config.identity.did
             && matches!(state.status, PatchStatus::Open | PatchStatus::Draft)
+            && opened.is_some_and(|opened| opened >= record.judged_at)
             && state.resolves().iter().any(|resolved| resolved == issue)
         {
             return Ok(Some(id));
@@ -1297,6 +1356,27 @@ fn discard(clone: &Path, path: &Path, branch: &str) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+/// The merge base of two commits in `clone`.
+fn merge_base(clone: &Path, one: &str, other: &str) -> Result<String> {
+    let output = Command::new("git")
+        .arg("-C")
+        .arg(clone)
+        .args(["merge-base", one, other])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(Stdio::null())
+        .output()
+        .context(|| format!("cannot run git in {}", clone.display()))?;
+    if !output.status.success() {
+        return Err(Error::new(format!(
+            "git merge-base {one} {other} in {} failed ({}): {}",
+            clone.display(),
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
 }
 
 fn branch_exists(clone: &Path, branch: &str) -> Result<bool> {

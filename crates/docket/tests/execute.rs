@@ -892,3 +892,134 @@ fn a_follow_up_is_opened_once_as_an_issue_naming_its_source() {
     assert_eq!(s.rad.issue_ids(WEFORGE_RID).unwrap(), issues);
     assert_eq!(s.record(&issue).follow_ups, record.follow_ups);
 }
+
+#[test]
+fn a_declared_base_cannot_hide_a_routed_change_from_static_routing() {
+    let s = setup();
+    let issue = s.issue(1);
+    let main = s.forge_branch("main");
+    // The routed change sits in a commit the patch declares as its base.
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [[
+            commit("contracts/registry.md", "A new contract.\n"),
+            commit("docs/loop.md", "The loop is called docket.\n"),
+            {"push_patch": {
+                "title": "Name the loop",
+                "description": format!("Resolves issue {issue}."),
+                "base": "HEAD~1"
+            }},
+            outcome(&issue, &json!({"kind": "patch", "patch": "$PATCH", "head": "0".repeat(40)})),
+        ]],
+    }));
+    let today = s.today();
+
+    s.run(today, 1);
+
+    let patch = s.patch(&issue);
+    let state = s.rad.patch(WEFORGE_RID, &patch).unwrap();
+    assert_ne!(
+        state.latest().base,
+        main,
+        "the declared base is not the target"
+    );
+    assert_eq!(s.execution_step(&issue), Step::Escalated);
+    let escalation = s.escalation(&issue);
+    assert_eq!(escalation.patch.as_deref(), Some(patch.as_str()));
+    assert!(
+        escalation.evidence.contains("contracts/registry.md"),
+        "{}",
+        escalation.evidence
+    );
+    assert!(s.prompts("ship").is_empty());
+    assert_eq!(s.forge_branch("main"), main);
+}
+
+#[test]
+fn an_implementers_own_review_does_not_stand_for_the_ship_review() {
+    let s = setup();
+    let issue = s.issue(1);
+    let main = s.forge_branch("main");
+    let mut launch = implement(&issue, "docs/loop.md");
+    let report = launch[2].clone();
+    launch[2] = json!({"review": "accept", "message": "My own change looks right."});
+    launch
+        .as_array_mut()
+        .expect("a launch is a list")
+        .push(report);
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [launch],
+        "ship": [accept(&issue)],
+    }));
+    let today = s.today();
+
+    s.run(today, 1);
+
+    // The ship worker is launched all the same, and the review it cannot add
+    // beside the implementer's leaves nothing to merge.
+    assert_eq!(s.prompts("ship").len(), 1);
+    assert_eq!(s.execution_step(&issue), Step::Escalated);
+    let escalation = s.escalation(&issue);
+    assert!(
+        escalation.evidence.contains("no ship launch made"),
+        "{}",
+        escalation.evidence
+    );
+    assert_eq!(escalation.patch.as_deref(), Some(s.patch(&issue).as_str()));
+    assert_eq!(s.forge_branch("main"), main);
+}
+
+#[test]
+fn a_patch_a_failed_implementer_pushed_is_named_and_never_taken_up_again() {
+    let s = setup();
+    let issue = s.issue(1);
+    let pushed_then_crashed = json!([
+        commit("docs/loop.md", "The loop is called docket.\n"),
+        {"push_patch": {
+            "title": "Name the loop",
+            "description": format!("Resolves issue {issue}.")
+        }},
+        {"exit": 1},
+    ]);
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [pushed_then_crashed, [{"exit": 1}]],
+    }));
+    let today = s.today();
+
+    s.run(today, 1);
+
+    let first = s.rad.patch_ids(WEFORGE_RID).unwrap();
+    assert_eq!(first.len(), 1);
+    assert_eq!(s.patch(&issue), first[0]);
+    assert_eq!(s.execution_step(&issue), Step::Escalated);
+    let escalation = s.escalation(&issue);
+    assert_eq!(escalation.patch.as_deref(), Some(first[0].as_str()));
+    assert!(
+        escalation.decision.contains(&first[0]),
+        "{}",
+        escalation.decision
+    );
+
+    // The operator withdraws the escalation; the issue, judged routine again,
+    // gets a fresh execution and a new patch, and the old one stays open.
+    let answers = s.ledger.root().join("escalations").join(&escalation.id);
+    fs::create_dir_all(&answers).unwrap();
+    fs::write(answers.join("answer-1.md"), "decision: withdraw\n").unwrap();
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [implement(&issue, "docs/other.md")],
+        "ship": [accept(&issue)],
+    }));
+    s.run(today + Duration::days(1), 0);
+
+    assert_eq!(s.prompts("implement").len(), 3);
+    let second = s.patch(&issue);
+    assert_ne!(second, first[0]);
+    assert_eq!(s.execution_step(&issue), Step::Done);
+    assert_eq!(
+        s.rad.patch(WEFORGE_RID, &first[0]).unwrap().status,
+        PatchStatus::Open
+    );
+}
