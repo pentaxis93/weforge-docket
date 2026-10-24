@@ -69,12 +69,12 @@ fn a_run_over_a_repository_with_no_issues_leaves_a_journal_and_a_briefing() {
     );
     let briefing = briefing(&world, &today);
     for heading in [
-        "## Routine changes completed",
-        "## Escalations",
-        "## Deferrals that came due",
-        "## Work the loop could not finish",
-        "## Audit sample",
-        "## Measurements",
+        "## 1. Routine changes completed",
+        "## 2. Escalations",
+        "## 3. Deferrals that came due",
+        "## 4. Unfinished work",
+        "## 5. Audit sample",
+        "## 6. Measurements",
     ] {
         assert!(
             briefing.contains(heading),

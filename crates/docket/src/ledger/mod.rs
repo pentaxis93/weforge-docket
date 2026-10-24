@@ -2,6 +2,7 @@
 //! ledger repository.
 
 pub mod git;
+pub mod index;
 pub mod readme;
 pub mod records;
 pub mod store;

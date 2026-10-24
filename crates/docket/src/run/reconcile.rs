@@ -54,15 +54,6 @@ pub fn run(r: &mut Run) -> Result<()> {
     r.finish_stage(Stage::Reconcile, notes)
 }
 
-/// Whether an escalation still takes an answer: it stands, or the answers
-/// under it so far could not be read.
-fn awaits_answer(status: &EscalationStatus) -> bool {
-    matches!(
-        status,
-        EscalationStatus::Standing | EscalationStatus::Unreadable { .. }
-    )
-}
-
 /// Applies, to each escalation of `repository` that awaits an answer, the
 /// first of its answer files in name order that is readable and can apply to
 /// it. When none can, the escalation is marked unreadable with the problems.
@@ -75,7 +66,7 @@ fn apply_answers(
     let mut escalations = r.ledger.escalations()?;
     for index in 0..escalations.len() {
         let escalation = &escalations[index];
-        if escalation.rid != repository.rid || !awaits_answer(&escalation.status) {
+        if escalation.rid != repository.rid || !escalation.status.awaits_answer() {
             continue;
         }
         let id = escalation.id.clone();
@@ -278,7 +269,7 @@ fn reconcile_records(
         .ledger
         .escalations()?
         .into_iter()
-        .filter(|escalation| awaits_answer(&escalation.status))
+        .filter(|escalation| escalation.status.awaits_answer())
         .map(|escalation| escalation.id)
         .collect();
     for mut record in r.ledger.triages(&repository.rid)? {

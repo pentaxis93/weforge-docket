@@ -191,6 +191,13 @@ impl Config {
     pub fn repository(&self, rid: &str) -> Option<&Repository> {
         self.repositories.iter().find(|repo| repo.rid == rid)
     }
+
+    /// The name of the configured repository with this `rid`, or the `rid`
+    /// itself for one the configuration does not name.
+    #[must_use]
+    pub fn repository_name<'a>(&'a self, rid: &'a str) -> &'a str {
+        self.repository(rid).map_or(rid, |repo| repo.name.as_str())
+    }
 }
 
 /// Parses `text` as TOML, checks its `format_version` and returns the table

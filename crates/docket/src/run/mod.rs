@@ -8,6 +8,7 @@ pub mod checks;
 pub mod clock;
 pub mod execute;
 pub mod lock;
+pub mod measure;
 pub mod merge;
 pub mod reconcile;
 pub mod revisit;
@@ -156,6 +157,14 @@ fn stage_name(stage: Stage) -> &'static str {
     }
 }
 
+/// What a run records of a launching stage the deadline skipped.
+fn deadline_missed(stage: Stage) -> String {
+    format!(
+        "the deadline passed before {}; no launches were made",
+        stage_name(stage)
+    )
+}
+
 impl Run {
     /// Whether the deadline has passed, after which nothing new is launched.
     #[must_use]
@@ -258,10 +267,7 @@ impl Run {
         work: impl FnOnce(&mut Run) -> Result<()>,
     ) -> Result<()> {
         if self.past_deadline() {
-            let missed = format!(
-                "the deadline passed before {}; no launches were made",
-                stage_name(stage)
-            );
+            let missed = deadline_missed(stage);
             self.journal.unfinished.push(missed.clone());
             return self.finish_stage(stage, vec![missed]);
         }

@@ -452,7 +452,10 @@ enum Made {
 }
 
 /// Whether the record holds a write of the kind since it was judged.
-fn written_since_judged(record: &TriageRecord, kind: impl Fn(&WriteKind) -> bool) -> bool {
+pub(super) fn written_since_judged(
+    record: &TriageRecord,
+    kind: impl Fn(&WriteKind) -> bool,
+) -> bool {
     record
         .writes
         .iter()
@@ -730,6 +733,6 @@ pub(super) fn date(r: &Run) -> Result<String> {
 }
 
 /// The first seven characters of an id, as the briefing shows it.
-pub(super) fn short(id: &str) -> &str {
+pub(crate) fn short(id: &str) -> &str {
     id.get(..7).unwrap_or(id)
 }

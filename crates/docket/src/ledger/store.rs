@@ -181,6 +181,18 @@ impl Ledger {
         read_all(&self.root.join("runs"), |name| has_extension(name, "json"))
     }
 
+    /// The latest journal of a day before `date`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first read or parse failure.
+    pub fn journal_before(&self, date: Date) -> Result<Option<RunJournal>> {
+        Ok(self
+            .journals()?
+            .into_iter()
+            .rfind(|journal| journal.date < date))
+    }
+
     /// Every correction note in file-name order, each under a `## <file>`
     /// heading.
     ///

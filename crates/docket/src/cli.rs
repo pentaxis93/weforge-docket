@@ -74,6 +74,11 @@ pub fn run(cli: &Cli) -> Result<u8> {
             run::inspect(config)?;
             Ok(0)
         }
-        Command::Brief { .. } => Err(Error::new("not yet")),
+        Command::Brief { config, date } => {
+            let date = Date::parse(date, DATE_FORMAT)
+                .map_err(|error| Error::new(format!("--date {date}: {error}")))?;
+            run::brief::print(config, date)?;
+            Ok(0)
+        }
     }
 }

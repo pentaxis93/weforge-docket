@@ -254,6 +254,18 @@ pub enum EscalationStatus {
     Withdrawn,
 }
 
+impl EscalationStatus {
+    /// Whether the escalation still takes an answer: it stands, or the
+    /// answers under it so far could not be read.
+    #[must_use]
+    pub fn awaits_answer(&self) -> bool {
+        matches!(
+            self,
+            EscalationStatus::Standing | EscalationStatus::Unreadable { .. }
+        )
+    }
+}
+
 /// One night's run: what each stage did, what was launched and what it cost.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -332,10 +344,12 @@ pub struct Completion {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Measurements {
-    pub open_issues: u32,
-    pub triaged_within_one_run: u32,
-    pub filed_this_run: u32,
-    pub stale_untriaged: u32,
+    // The first four are read from the forge and are `None` when it could
+    // not be read.
+    pub open_issues: Option<u32>,
+    pub triaged_within_one_run: Option<u32>,
+    pub filed_this_run: Option<u32>,
+    pub stale_untriaged: Option<u32>,
     pub open_escalations: u32,
     pub oldest_escalation_days: Option<i64>,
     pub median_escalation_answer_hours: Option<f64>,
