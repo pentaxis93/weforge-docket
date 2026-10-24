@@ -1,5 +1,4 @@
-//! Plays `rad` under its own name; `claude` and `codex` follow with the
-//! harness.
+//! Plays `rad`, `claude` or `codex` under its own name.
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -10,8 +9,9 @@ fn main() {
         .to_string();
     let code = match program.as_str() {
         "rad" => dispatch_fakes::rad::main(&args[1..]),
+        "claude" | "codex" => dispatch_fakes::harness::main(&program, &args[1..]),
         other => {
-            eprintln!("dispatch-fakes: run as rad, not {other}");
+            eprintln!("dispatch-fakes: run as rad, claude or codex, not {other}");
             2
         }
     };

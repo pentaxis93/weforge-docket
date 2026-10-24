@@ -7,5 +7,6 @@ pub mod doctrine;
 pub mod error;
 pub mod forge;
 pub mod json;
+pub mod launch;
 pub mod ledger;
 pub mod tools;
