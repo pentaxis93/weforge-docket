@@ -353,9 +353,7 @@ impl Run {
                 Stage::Triage => {
                     self.guarded(stage, |run| run.launching_stage(stage, triage::run))?;
                 }
-                Stage::Execute => {
-                    self.guarded(stage, |run| run.launching_stage(stage, execute::run))?;
-                }
+                Stage::Execute => self.guarded(stage, execute::run)?,
                 Stage::Brief => {
                     if let Some(reason) = brief::run(self)? {
                         eprintln!("docket: {reason}");

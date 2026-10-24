@@ -1504,3 +1504,43 @@ fn a_patch_pushed_before_a_signal_is_recorded_and_continued_after_a_new_judgment
     assert_eq!(s.execution_step(&issue), Step::Done);
     assert_eq!(s.patch(&issue), patches[0]);
 }
+
+#[test]
+fn a_merge_past_the_deadline_still_lands_and_gets_its_closing_write() {
+    let s = setup();
+    let issue = s.issue(1);
+    let today = s.today();
+    s.stop_before_the_merge(&issue, today);
+    let reviewed = s
+        .record(&issue)
+        .execution
+        .expect("an execution")
+        .reviewed_revision
+        .expect("a reviewed revision");
+    let state = s.rad.patch(WEFORGE_RID, &s.patch(&issue)).unwrap();
+    let head = state
+        .revisions
+        .iter()
+        .find(|revision| revision.id == reviewed)
+        .expect("the reviewed revision")
+        .head
+        .clone();
+
+    // A run of a long-past day is past its deadline from the start.
+    let long_ago = Date::parse("2020-01-01", DATE_FORMAT).expect("a date");
+    s.run(long_ago, 1);
+
+    assert!(s.journal(long_ago).launches.is_empty());
+    assert!(
+        s.journal(long_ago)
+            .unfinished
+            .contains(&"the deadline passed before execute; no launches were made".to_string())
+    );
+    let execution = s.record(&issue).execution.expect("an execution");
+    assert_eq!(execution.step, Step::Done);
+    assert_eq!(s.forge_branch("main"), head);
+    assert_eq!(
+        s.rad.issue(WEFORGE_RID, &issue).unwrap().state,
+        IssueState::Solved
+    );
+}

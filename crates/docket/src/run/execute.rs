@@ -41,8 +41,10 @@ const NO_DELIVERY: &str = "merged, no delivery procedure";
 
 /// Carries the routine issues of every served repository forward: those
 /// whose execution a run left unfinished first, then those not yet begun,
-/// each group oldest judgment first, up to the configured cap. Past the
-/// deadline a record's steps go on, but no worker is launched.
+/// each group oldest judgment first, up to the configured cap. A record's
+/// steps go on past the deadline, but no worker is launched; a stage that
+/// begins past it carries only the records at the merge or the closing
+/// write, which launch nothing.
 ///
 /// # Errors
 ///
@@ -51,8 +53,14 @@ const NO_DELIVERY: &str = "merged, no delivery procedure";
 /// on.
 pub fn run(r: &mut Run) -> Result<()> {
     let mut notes = Vec::new();
-    let (chosen, waiting) = choose(r)?;
-    if chosen.is_empty() {
+    let late = r.past_deadline();
+    if late {
+        let missed = super::deadline_missed(Stage::Execute);
+        r.journal.unfinished.push(missed.clone());
+        notes.push(missed);
+    }
+    let (chosen, waiting) = choose(r, late)?;
+    if chosen.is_empty() && !late {
         notes.push("no routine issue awaits execution".to_string());
     }
     for (repo, mut record) in chosen {
@@ -86,8 +94,9 @@ pub fn run(r: &mut Run) -> Result<()> {
 /// The records this run carries forward, and how many routine records the
 /// cap leaves waiting. A record whose merge stands and awaits only its
 /// closing write is always carried forward; any other unfinished execution
-/// only while its issue is open and judged routine.
-fn choose(r: &Run) -> Result<(Vec<(Repository, TriageRecord)>, usize)> {
+/// only while its issue is open and judged routine. When `late`, only the
+/// records at the merge or the closing write are.
+fn choose(r: &Run, late: bool) -> Result<(Vec<(Repository, TriageRecord)>, usize)> {
     let mut resuming = Vec::new();
     let mut fresh = Vec::new();
     for repo in &r.config.repositories {
@@ -96,6 +105,8 @@ fn choose(r: &Run) -> Result<(Vec<(Repository, TriageRecord)>, usize)> {
                 && matches!(record.outcome, Some(Outcome::Routine { .. }));
             match record.execution.as_ref().map(|execution| execution.step) {
                 Some(Step::Resolve) => resuming.push((repo.clone(), record)),
+                Some(Step::Merge) if routine => resuming.push((repo.clone(), record)),
+                _ if late => {}
                 None | Some(Step::Done | Step::Escalated | Step::Ended) if routine => {
                     fresh.push((repo.clone(), record));
                 }

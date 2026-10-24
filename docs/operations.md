@@ -157,7 +157,9 @@ The `run` limits:
   the UTC day it starts on.
 - `deadline_hours` after that hour is the soft deadline. After it the works
   launches no worker, records the launches it skipped as unfinished and goes on
-  to the briefing.
+  to the briefing. A reviewed and checked patch waiting at its merge still
+  merges, and a merged change still gets its closing write, since neither
+  launches anything.
 - `worker_timeout_minutes` ends one worker, and bounds the project's checks as
   a whole. A stopped worker's patch and worktree are inspected and continued by
   the next run.
