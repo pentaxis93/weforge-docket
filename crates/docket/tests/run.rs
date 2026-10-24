@@ -374,6 +374,121 @@ fn a_run_after_an_interrupted_one_briefs_what_that_run_recorded_once() {
     assert!(!later.contains("From the interrupted run"), "{later}");
 }
 
+/// A run of `date` that stopped before it briefed, having merged one patch
+/// of the issue `issue`.
+fn interrupted_journal(world: &World, date: Date, issue: &str) -> RunJournal {
+    let mut journal = bare_journal(date, false);
+    journal.completions = vec![Completion {
+        rid: world.weforge_rid().to_string(),
+        issue: issue.to_string(),
+        patch: "0e3878c703bde7fe620ec1eed4c75095421d7798".to_string(),
+        commit: "5f1d3a7c9e2b4d6f8a0c1e3b5d7f9a1c3e5b7d9f".to_string(),
+        delivery: "merged, no delivery procedure".to_string(),
+        audited: false,
+    }];
+    journal
+}
+
+#[test]
+fn a_run_after_two_interrupted_ones_in_a_row_briefs_what_both_recorded() {
+    let world = World::new();
+    let ledger = founded_ledger(&world);
+    let today = Date::parse(&world.today(), DATE_FORMAT).expect("a date");
+    let first = today - time::Duration::days(2);
+    let second = today - time::Duration::days(1);
+    ledger
+        .write_journal(&bare_journal(today - time::Duration::days(3), true))
+        .expect("the journal is written");
+    let mut folded = interrupted_journal(&world, first, "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    folded.folded_into = Some(second);
+    ledger
+        .write_journal(&folded)
+        .expect("the journal is written");
+    ledger
+        .write_journal(&interrupted_journal(
+            &world,
+            second,
+            "2222222bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        ))
+        .expect("the journal is written");
+
+    let output = world.run(&day(today));
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let shown = briefing(&world, &day(today));
+    for line in [
+        format!("### From the interrupted run of {}", day(first)),
+        format!("### From the interrupted run of {}", day(second)),
+        "- weforge 1111111: patch 0e3878c".to_string(),
+        "- weforge 2222222: patch 0e3878c".to_string(),
+    ] {
+        assert!(shown.contains(&line), "{line} is missing:\n{shown}");
+    }
+    for date in [first, second] {
+        assert_eq!(journal_file(&world, &day(date))["folded_into"], day(today));
+    }
+}
+
+#[test]
+fn a_rerun_of_a_folded_day_names_the_briefing_that_already_reported_it() {
+    let world = World::new();
+    let ledger = founded_ledger(&world);
+    let today = Date::parse(&world.today(), DATE_FORMAT).expect("a date");
+    let yesterday = today - time::Duration::days(1);
+    ledger
+        .write_journal(&interrupted_journal(
+            &world,
+            yesterday,
+            "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+        ))
+        .expect("the journal is written");
+    assert_eq!(world.run(&day(today)).status.code(), Some(0));
+
+    // Past its deadline, the rerun launches nothing and exits 1.
+    let output = world.run(&day(yesterday));
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let shown = briefing(&world, &day(yesterday));
+    let note = format!(
+        "The briefing of {} already reported what this run recorded before it was interrupted.",
+        day(today)
+    );
+    assert!(shown.contains(&note), "{note} is missing:\n{shown}");
+    assert_eq!(
+        journal_file(&world, &day(yesterday))["folded_into"],
+        day(today)
+    );
+}
+
+#[test]
+fn a_rerun_of_a_day_folded_into_one_that_never_briefed_briefs_it_alone() {
+    let world = World::new();
+    let ledger = founded_ledger(&world);
+    let today = Date::parse(&world.today(), DATE_FORMAT).expect("a date");
+    let first = today - time::Duration::days(2);
+    let second = today - time::Duration::days(1);
+    let mut folded = interrupted_journal(&world, first, "1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+    folded.folded_into = Some(second);
+    ledger
+        .write_journal(&folded)
+        .expect("the journal is written");
+    ledger
+        .write_journal(&bare_journal(second, false))
+        .expect("the journal is written");
+
+    assert_eq!(world.run(&day(first)).status.code(), Some(1));
+    assert_eq!(world.run(&day(second)).status.code(), Some(1));
+
+    let alone = briefing(&world, &day(first));
+    assert!(!alone.contains("already reported"), "{alone}");
+    assert_eq!(
+        journal_file(&world, &day(first))["folded_into"],
+        Value::Null
+    );
+    let later = briefing(&world, &day(second));
+    assert!(!later.contains("From the interrupted run"), "{later}");
+}
+
 #[test]
 fn a_run_under_another_identity_than_the_configured_one_is_refused() {
     let world = World::new();

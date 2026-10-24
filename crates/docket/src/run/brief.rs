@@ -31,6 +31,16 @@ const NONE: &str = "None.";
 ///
 /// Returns the failure to render, write or commit.
 pub fn run(r: &mut Run) -> Result<Option<String>> {
+    // A run folded into a day that never briefed now briefs on its own, so
+    // that day's briefing, if it is ever written, must not carry it too.
+    if let Some(into) = r.journal.folded_into
+        && !r
+            .ledger
+            .journal(into)?
+            .is_some_and(|journal| journal.complete)
+    {
+        r.journal.folded_into = None;
+    }
     let previous = r.ledger.journal_before(r.date)?;
     r.journal.measurements = Some(measure(&r.ledger, &r.config, &r.rad, &r.journal, r.date)?);
     let briefing = render(&r.ledger, &r.config, &r.journal, previous.as_ref())?;
@@ -363,8 +373,17 @@ fn summary(config: &Config, journal: &RunJournal, records: &[TriageRecord]) -> S
             .collect();
         format!("did not complete every stage: {}", reasons.join("; "))
     };
+    // A folded day run again later repeats what the briefing it was folded
+    // into already listed.
+    let reported = journal.folded_into.map_or_else(String::new, |into| {
+        format!(
+            " The briefing of {} already reported what this run recorded before it was \
+             interrupted.",
+            date_text(into)
+        )
+    });
     format!(
-        "Served: {}. Run began {began} UTC and {outcome}.",
+        "Served: {}. Run began {began} UTC and {outcome}.{reported}",
         served.join("; ")
     )
 }

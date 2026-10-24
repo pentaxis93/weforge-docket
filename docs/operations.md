@@ -304,8 +304,13 @@ items. A run that stops before its briefing, by a signal, a crash or a failure
 of the briefing itself, leaves that night without one. The next run's briefing
 then carries what the stopped run recorded: its completions, its unfinished
 work and its audit sample, each under "From the interrupted run of
-<date>" in sections 1, 4 and 5. No briefing for a night, and no such block the
-morning after, means the loop did not run, or that a run still holds the lock.
+<date>" in sections 1, 4 and 5. When several nights in a row stop, the next
+night that briefs carries every one of them. A stopped night that is run again
+after a later briefing carried it briefs on its own as well, and its summary
+names the briefing that already reported it; run such a night to the end, since
+what it records after that briefing reaches no other. No briefing for a night,
+and no such block the morning after, means the loop did not run, or that a run
+still holds the lock.
 
 An issue that changes while its execution is under way is judged afresh. When
 the new judgment is routine, nothing the execution did under the old one

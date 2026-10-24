@@ -173,20 +173,26 @@ fn same_identity(config: &Config, rad: &Rad) -> Result<()> {
     Ok(())
 }
 
-/// Marks the latest run before `date` as folded into `date`'s briefing when
-/// it stopped before it briefed and no briefing carries it yet, so the
-/// briefing of `date` reports what it recorded.
+/// Marks every run before `date` that stopped before it briefed as folded
+/// into `date`'s briefing, unless it is folded into a day whose run finished,
+/// so the briefing of `date` reports what each recorded. A run folded into a
+/// day that was interrupted too is folded again: that day never briefed.
 fn fold_interrupted(ledger: &Ledger, date: Date) -> Result<()> {
-    let latest = ledger
-        .journals()?
-        .into_iter()
-        .rfind(|journal| journal.date < date);
-    if let Some(mut journal) = latest
-        && !journal.complete
-        && journal.folded_into.is_none()
-    {
-        journal.folded_into = Some(date);
-        ledger.write_journal(&journal)?;
+    let journals = ledger.journals()?;
+    let briefed = |day: Date| {
+        journals
+            .iter()
+            .any(|journal| journal.date == day && journal.complete)
+    };
+    for journal in &journals {
+        if journal.date < date
+            && !journal.complete
+            && journal.folded_into.is_none_or(|into| !briefed(into))
+        {
+            let mut journal = journal.clone();
+            journal.folded_into = Some(date);
+            ledger.write_journal(&journal)?;
+        }
     }
     Ok(())
 }
