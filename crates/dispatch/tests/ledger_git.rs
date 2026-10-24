@@ -23,6 +23,21 @@ fn rad(world: &World, config: &Config) -> Rad {
     rad
 }
 
+/// `rad` with a shell prelude in front, run from the checked-in script so no
+/// test writes an executable: a file written while another test thread forks
+/// can be busy when executed. The prelude sees the arguments and may stop the
+/// call; otherwise it passes to the world's fake.
+fn scripted_rad(world: &World, rad: &Rad, prelude: &str) -> Rad {
+    let mut env = rad.env.clone();
+    env.push(("DISPATCH_TEST_RAD".into(), world.bin.join("rad").into()));
+    env.push(("DISPATCH_TEST_PRELUDE".into(), prelude.into()));
+    Rad {
+        bin: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted"),
+        rad_home: rad.rad_home.clone(),
+        env,
+    }
+}
+
 /// The ledger of a first run.
 fn founded(world: &World) -> (LedgerGit, Ledger, Rad) {
     let config = config(world);
@@ -132,25 +147,14 @@ fn an_existing_checkout_is_reopened_without_founding_another_ledger() {
 #[test]
 fn a_ledger_rad_could_not_initialize_is_removed_so_the_next_run_founds_it_again() {
     let world = World::new();
-    let refusing = world.root().join("rad-refusing-init");
-    fs::write(
-        &refusing,
-        format!(
-            "#!/bin/sh\n[ \"$1\" = init ] && {{ echo 'refused'; exit 1; }}\nexec {} \"$@\"\n",
-            world.bin.join("rad").display()
-        ),
-    )
-    .expect("the script is written");
-    fs::set_permissions(
-        &refusing,
-        std::os::unix::fs::PermissionsExt::from_mode(0o755),
-    )
-    .expect("the script is executable");
-    let path = world.config_with(|table| {
-        table["harnesses"]["rad_bin"] = refusing.display().to_string().into();
-    });
-    let config = dispatch::config::load(&path).unwrap();
-    let error = LedgerGit::open_or_create(&config, &rad(&world, &config))
+    let config = config(&world);
+    let healthy = rad(&world, &config);
+    let refusing = scripted_rad(
+        &world,
+        &healthy,
+        "[ \"$1\" = init ] && { echo refused; exit 1; }",
+    );
+    let error = LedgerGit::open_or_create(&config, &refusing)
         .unwrap_err()
         .to_string();
     assert!(error.contains("refused"), "{error}");
@@ -163,39 +167,32 @@ fn a_ledger_rad_could_not_initialize_is_removed_so_the_next_run_founds_it_again(
 #[test]
 fn a_run_that_could_not_add_the_operator_is_completed_by_the_next() {
     let world = World::new();
-    let failed_once = world.root().join("id-failed");
-    let flaky = world.root().join("rad-flaky-id");
-    fs::write(
-        &flaky,
-        format!(
-            "#!/bin/sh\nif [ \"$1\" = id ] && [ ! -e {marker} ]; then : > {marker}; echo 'refused'; exit 1; fi\nexec {rad} \"$@\"\n",
-            marker = failed_once.display(),
-            rad = world.bin.join("rad").display()
+    let config = config(&world);
+    let healthy = rad(&world, &config);
+    let marker = world.root().join("id-failed");
+    let flaky = scripted_rad(
+        &world,
+        &healthy,
+        &format!(
+            "[ \"$1\" = id ] && [ ! -e '{marker}' ] && {{ : > '{marker}'; echo refused; exit 1; }}",
+            marker = marker.display()
         ),
-    )
-    .expect("the script is written");
-    fs::set_permissions(&flaky, std::os::unix::fs::PermissionsExt::from_mode(0o755))
-        .expect("the script is executable");
-    let path = world.config_with(|table| {
-        table["harnesses"]["rad_bin"] = flaky.display().to_string().into();
-    });
-    let config = dispatch::config::load(&path).unwrap();
-    let rad = rad(&world, &config);
+    );
 
-    let error = LedgerGit::open_or_create(&config, &rad)
+    let error = LedgerGit::open_or_create(&config, &flaky)
         .unwrap_err()
         .to_string();
     assert!(error.contains("refused"), "{error}");
-    let rid = rad.repository_id(&world.ledger()).unwrap();
+    let rid = healthy.repository_id(&world.ledger()).unwrap();
     assert_eq!(world.forge.repository(&rid).unwrap().delegates, [DID]);
 
-    let (git, _) = LedgerGit::open_or_create(&config, &rad).unwrap();
+    let (git, _) = LedgerGit::open_or_create(&config, &flaky).unwrap();
     assert_eq!(git.rid().unwrap(), rid);
     assert_eq!(
         world.forge.repository(&rid).unwrap().delegates,
         [DID, OPERATOR_DID]
     );
-    LedgerGit::open_or_create(&config, &rad).unwrap();
+    LedgerGit::open_or_create(&config, &flaky).unwrap();
     let updates = world
         .rad_calls()
         .iter()
