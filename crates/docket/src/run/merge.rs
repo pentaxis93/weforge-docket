@@ -88,7 +88,25 @@ pub fn confirmed(
         rad.patch(rid, patch)?.status,
         PatchStatus::Merged { ref commit, .. } if commit == head
     );
-    Ok(merged && remote_head(rad, clone, target)?.as_deref() == Some(head))
+    Ok(merged && landed(rad, clone, head, target)?)
+}
+
+/// Whether `target` on the clone's `rad` remote holds `head`: it points at
+/// `head`, or at a commit that descends from it, as once another delegate
+/// has merged after it.
+///
+/// # Errors
+///
+/// Returns the failure to fetch or read the remote.
+pub fn landed(rad: &Rad, clone: &Path, head: &str, target: &str) -> Result<bool> {
+    let Some(current) = remote_head(rad, clone, target)? else {
+        return Ok(false);
+    };
+    if current == head {
+        return Ok(true);
+    }
+    run(rad, clone, &["fetch", "--quiet", "rad"])?;
+    contains(rad, clone, &current, head)
 }
 
 /// The commit `target` points at on the clone's `rad` remote, `None` when

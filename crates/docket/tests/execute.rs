@@ -225,6 +225,69 @@ impl Setup {
         self.run_with(&self.world.config, date, code)
     }
 
+    /// `docket run` for `date` with the world's `rad` behind the checked-in
+    /// `rad-scripted`, which runs `prelude` before each call; it must exit
+    /// with `code`.
+    fn run_scripted(&self, prelude: &str, date: Date, code: i32) -> Output {
+        let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted");
+        let config = self.world.config_with(|table| {
+            table["harnesses"]["rad_bin"] = scripted.to_str().expect("a UTF-8 path").into();
+        });
+        let output = self
+            .world
+            .docket()
+            .env("DOCKET_TEST_RAD", self.world.bin.join("rad"))
+            .env("DOCKET_TEST_PRELUDE", prelude)
+            .args(["run", "--config"])
+            .arg(&config)
+            .args(["--date", &day(date)])
+            .output()
+            .expect("docket runs");
+        assert_eq!(
+            output.status.code(),
+            Some(code),
+            "{}\n{:?}",
+            text(&output.stderr),
+            self.ledger
+                .journal(date)
+                .ok()
+                .flatten()
+                .map(|j| j.unfinished)
+        );
+        output
+    }
+
+    /// Puts a new commit on the forge's `main`, as another delegate's merge
+    /// does, and returns it.
+    fn move_main(&self) -> String {
+        let bare = self.world.forge.git_dir(WEFORGE_RID);
+        let git = |args: &[&str]| {
+            let output = Command::new("git")
+                .arg("--git-dir")
+                .arg(&bare)
+                .args(args)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_AUTHOR_NAME", "Operator")
+                .env("GIT_AUTHOR_EMAIL", "operator@example.org")
+                .env("GIT_COMMITTER_NAME", "Operator")
+                .env("GIT_COMMITTER_EMAIL", "operator@example.org")
+                .output()
+                .expect("git runs");
+            assert!(output.status.success(), "{}", text(&output.stderr));
+            text(&output.stdout).trim().to_string()
+        };
+        let moved = git(&[
+            "commit-tree",
+            "-p",
+            "refs/heads/main",
+            "-m",
+            "Merge another change",
+            "refs/heads/main^{tree}",
+        ]);
+        git(&["update-ref", "refs/heads/main", &moved]);
+        moved
+    }
+
     /// The prompts of the fake harnesses' launches of `role` so far.
     fn prompts(&self, role: &str) -> Vec<Value> {
         fs::read_to_string(self.world.state.join("journal.jsonl"))
@@ -1021,5 +1084,71 @@ fn a_patch_a_failed_implementer_pushed_is_named_and_never_taken_up_again() {
     assert_eq!(
         s.rad.patch(WEFORGE_RID, &first[0]).unwrap().status,
         PatchStatus::Open
+    );
+}
+
+#[test]
+fn a_merge_left_unconfirmed_reaches_its_closing_write_after_the_target_moves_on() {
+    let s = setup();
+    let issue = s.issue(1);
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [implement(&issue, "docs/loop.md")],
+        "ship": [accept(&issue)],
+    }));
+    let today = s.today();
+    let main = s.forge_branch("main");
+    let bare = s.world.forge.git_dir(WEFORGE_RID);
+    // Once main has moved, the forge cannot be read for patches: the push
+    // lands and the read-back that would confirm it fails.
+    let busy_after_the_push = format!(
+        "[ \"$1 $2\" = \"cob show\" ] && [ \"$6\" = xyz.radicle.patch ] && \
+         [ \"$(git --git-dir={} rev-parse refs/heads/main)\" != {main} ] && \
+         {{ echo '✗ Error: the forge is busy'; exit 1; }}",
+        bare.display()
+    );
+
+    s.run_scripted(&busy_after_the_push, today, 1);
+
+    let execution = s.record(&issue).execution.expect("an execution");
+    assert_eq!(execution.step, Step::Merge);
+    let reviewed = execution.reviewed_revision.expect("a reviewed revision");
+    let patch = execution.patch.expect("a patch");
+    let head = s
+        .rad
+        .patch(WEFORGE_RID, &patch)
+        .unwrap()
+        .revisions
+        .into_iter()
+        .find(|revision| revision.id == reviewed)
+        .expect("the reviewed revision")
+        .head;
+    assert_eq!(s.forge_branch("main"), head);
+    assert_eq!(
+        s.rad.issue(WEFORGE_RID, &issue).unwrap().state,
+        IssueState::Open
+    );
+
+    // Another delegate merges on top before the next run.
+    let moved = s.move_main();
+    let tomorrow = today + Duration::days(1);
+    s.run(tomorrow, 0);
+
+    let record = s.record(&issue);
+    let execution = record.execution.expect("an execution");
+    assert_eq!(execution.step, Step::Done);
+    assert_eq!(execution.merged_commit.as_deref(), Some(head.as_str()));
+    assert_eq!(record.status, RecordStatus::Resolved);
+    assert_eq!(
+        s.rad.issue(WEFORGE_RID, &issue).unwrap().state,
+        IssueState::Solved
+    );
+    assert_eq!(s.forge_branch("main"), moved);
+    assert_eq!(s.prompts("ship").len(), 1);
+    assert_eq!(s.journal(tomorrow).completions.len(), 1);
+    assert!(
+        s.ledger.escalations().unwrap().is_empty(),
+        "{:?}",
+        s.ledger.escalations()
     );
 }

@@ -332,6 +332,9 @@ fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Nex
     // then, which this launch replaces with a rebased one.
     let rebasing = execution(record)?.reviewed_revision.clone();
     let state = r.rad.patch(&repo.rid, &patch)?;
+    if let Some(commit) = merged_as_reviewed(record, &state)? {
+        return merged(r, repo, record, commit);
+    }
     if let Some(raise) = unusable(r, record, &state) {
         return escalate(r, repo, record, raise);
     }
@@ -442,6 +445,9 @@ fn reviewed(
 fn check(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Next> {
     let patch = patch_of(record)?;
     let state = r.rad.patch(&repo.rid, &patch)?;
+    if let Some(commit) = merged_as_reviewed(record, &state)? {
+        return merged(r, repo, record, commit);
+    }
     if let Some(raise) = unusable(r, record, &state) {
         return escalate(r, repo, record, raise);
     }
@@ -491,6 +497,8 @@ fn check(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Ne
 /// Step 5: the works fast-forwards the target to the reviewed head and reads
 /// the forge back. A target that moved sends the patch back to the ship
 /// worker for a rebase once in a run; a second move leaves it for the next.
+/// A reviewed head the target already holds, as after a push whose merge the
+/// forge did not yet confirm, goes to the closing write with no push.
 fn merge(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Next> {
     let shown = shown(repo, record);
     let patch = patch_of(record)?;
@@ -507,6 +515,11 @@ fn merge(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Ne
     }
     let head = state.latest().head.clone();
     let clone = sync::clone_path(&r.config, repo);
+    if merged_as_reviewed(record, &state)?.as_deref() == Some(head.as_str())
+        && merge::landed(&r.rad, &clone, &head, &repo.target)?
+    {
+        return merged(r, repo, record, head);
+    }
     match merge::fast_forward(&r.rad, &clone, &head, &repo.target)? {
         Pushed::TargetMoved { target_head } => {
             let execution = execution_mut(record)?;
@@ -540,18 +553,49 @@ fn merge(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Ne
                 ));
                 return Ok(Next::Wait);
             }
-            let execution = execution_mut(record)?;
-            execution.merged_commit = Some(head);
-            execution.step = Step::Resolve;
-            r.ledger.write_triage(record)?;
-            if let Err(error) = sync::fetch_remote(r, &clone) {
-                r.journal.unfinished.push(format!(
-                    "{shown}: the clone was not brought up to the merge: {error}"
-                ));
-            }
-            Ok(Next::Go)
+            merged(r, repo, record, head)
         }
     }
+}
+
+/// Records the merge of the reviewed head as `commit` and sends the record
+/// to the closing write.
+fn merged(
+    r: &mut Run,
+    repo: &Repository,
+    record: &mut TriageRecord,
+    commit: String,
+) -> Result<Next> {
+    let execution = execution_mut(record)?;
+    execution.merged_commit = Some(commit);
+    execution.step = Step::Resolve;
+    r.ledger.write_triage(record)?;
+    let clone = sync::clone_path(&r.config, repo);
+    if let Err(error) = sync::fetch_remote(r, &clone) {
+        r.journal.unfinished.push(format!(
+            "{}: the clone was not brought up to the merge: {error}",
+            shown(repo, record)
+        ));
+    }
+    Ok(Next::Go)
+}
+
+/// The commit the patch was merged as, when that is the head of the revision
+/// the loop's review accepted: the works' own merge, which a run recorded
+/// before the forge confirmed it.
+fn merged_as_reviewed(record: &TriageRecord, state: &PatchState) -> Result<Option<String>> {
+    let PatchStatus::Merged { commit, .. } = &state.status else {
+        return Ok(None);
+    };
+    let Some(reviewed) = execution(record)?.reviewed_revision.as_deref() else {
+        return Ok(None);
+    };
+    Ok(state
+        .revisions
+        .iter()
+        .find(|revision| revision.id == reviewed)
+        .filter(|revision| revision.head == *commit)
+        .map(|revision| revision.head.clone()))
 }
 
 /// Step 6: the single closing write, the completion in the journal, and the
