@@ -1,11 +1,14 @@
 //! The run's measurements: the capacity figures the briefing prints on one
 //! line each morning, from the ledger and the forge.
 
+use super::sync::noted_open_issues;
 use crate::config::{Config, STALE_DAYS};
 use crate::error::{Error, Result};
-use crate::forge::{Issue, IssueState, Rad};
+use crate::forge::Rad;
 use crate::ledger::Ledger;
-use crate::ledger::records::{EscalationStatus, Measurements, RunJournal, TriageRecord, WriteKind};
+use crate::ledger::records::{
+    EscalationStatus, Measurements, Outcome, RecordStatus, RunJournal, TriageRecord, WriteKind,
+};
 use std::collections::{BTreeSet, HashMap};
 use std::fmt::Display;
 use time::{Date, OffsetDateTime, UtcOffset};
@@ -34,7 +37,7 @@ pub fn measure(
     }
     let journals = journals_with(ledger, journal)?;
     let escalations = ledger.escalations()?;
-    let open: Option<Vec<(String, Issue)>> = open_issues(rad, config).ok();
+    let open = open_issues(rad, config, journal, &records).ok();
     let counts = IssueCounts::of(open.as_deref(), &records, previous.as_ref(), today);
 
     let mut filings = Filings::new(rad, open.as_deref().unwrap_or_default());
@@ -105,19 +108,14 @@ struct IssueCounts {
 impl IssueCounts {
     /// The counts over `open`, which is `None` when the forge could not be
     /// read. An issue is filed this run when it was opened after the previous
-    /// run began, or whenever there was no previous run.
+    /// run began, or whenever there was no previous run; one whose filing
+    /// time was not read is filed this run when it was first judged then.
     fn of(
-        open: Option<&[(String, Issue)]>,
+        open: Option<&[OpenIssue]>,
         records: &[TriageRecord],
         previous: Option<&RunJournal>,
         today: Date,
     ) -> IssueCounts {
-        let record_of = |rid: &str, issue: &str| {
-            records
-                .iter()
-                .find(|record| record.rid == rid && record.issue == issue)
-        };
-        let count = |issues: &[&(String, Issue)]| u32::try_from(issues.len()).ok();
         let Some(open) = open else {
             return IssueCounts {
                 open: None,
@@ -126,25 +124,36 @@ impl IssueCounts {
                 triaged_within_one_run: None,
             };
         };
+        let record_of = |issue: &OpenIssue| {
+            records
+                .iter()
+                .find(|record| record.rid == issue.rid && record.issue == issue.id)
+        };
+        let count = |issues: &[&OpenIssue]| u32::try_from(issues.len()).ok();
         let stale: Vec<_> = open
             .iter()
-            .filter(|(rid, issue)| {
-                age_days(today, issue.opened_at) >= STALE_DAYS
-                    && record_of(rid, &issue.id).is_none_or(|record| record.outcome.is_none())
+            .filter(|issue| {
+                issue
+                    .opened_at
+                    .is_some_and(|opened| age_days(today, opened) >= STALE_DAYS)
+                    && record_of(issue).is_none_or(|record| record.outcome.is_none())
             })
             .collect();
         let filed: Vec<_> = open
             .iter()
-            .filter(|(_, issue)| {
-                previous.is_none_or(|previous| issue.opened_at > previous.started_at)
+            .filter(|issue| {
+                let since =
+                    |at: OffsetDateTime| previous.is_none_or(|previous| at > previous.started_at);
+                match issue.opened_at {
+                    Some(opened) => since(opened),
+                    None => record_of(issue).and_then(judged).is_some_and(since),
+                }
             })
             .collect();
         let triaged: Vec<_> = filed
             .iter()
             .copied()
-            .filter(|(rid, issue)| {
-                record_of(rid, &issue.id).is_some_and(|record| judged(record).is_some())
-            })
+            .filter(|issue| record_of(issue).is_some_and(|record| judged(record).is_some()))
             .collect();
         IssueCounts {
             open: u32::try_from(open.len()).ok(),
@@ -198,15 +207,52 @@ fn shown_to(value: Option<f64>, places: usize) -> String {
     value.map_or_else(|| "-".to_string(), |value| format!("{value:.places$}"))
 }
 
-/// Every open issue of every served repository, with its repository's RID.
-fn open_issues(rad: &Rad, config: &Config) -> Result<Vec<(String, Issue)>> {
+/// An open issue of a served repository. Its filing time is `None` for a
+/// deferral whose condition is unmet, which the loop does not read until the
+/// condition holds.
+struct OpenIssue {
+    rid: String,
+    id: String,
+    opened_at: Option<OffsetDateTime>,
+}
+
+/// Whether the record is a deferral still waiting: Reconcile returned every
+/// deferral whose condition was met to triage, so one that stands has not
+/// had its condition met this run.
+fn waiting(record: &TriageRecord) -> bool {
+    record.status == RecordStatus::Open && matches!(record.outcome, Some(Outcome::Defer { .. }))
+}
+
+/// Every open issue of every served repository as the Sync stage listed it.
+/// The forge is read for each one but a waiting deferral.
+fn open_issues(
+    rad: &Rad,
+    config: &Config,
+    journal: &RunJournal,
+    records: &[TriageRecord],
+) -> Result<Vec<OpenIssue>> {
     let mut open = Vec::new();
     for repository in &config.repositories {
-        for id in rad.issue_ids(&repository.rid)? {
-            let issue = rad.issue(&repository.rid, &id)?;
-            if issue.state == IssueState::Open {
-                open.push((repository.rid.clone(), issue));
-            }
+        let ids = noted_open_issues(journal, &repository.name).ok_or_else(|| {
+            Error::new(format!(
+                "the Sync stage listed no issues of {}",
+                repository.name
+            ))
+        })?;
+        for id in ids {
+            let deferred = records.iter().any(|record| {
+                record.rid == repository.rid && record.issue == id && waiting(record)
+            });
+            let opened_at = if deferred {
+                None
+            } else {
+                Some(rad.issue(&repository.rid, &id)?.opened_at)
+            };
+            open.push(OpenIssue {
+                rid: repository.rid.clone(),
+                id,
+                opened_at,
+            });
         }
     }
     Ok(open)
@@ -219,12 +265,13 @@ struct Filings<'a> {
 }
 
 impl<'a> Filings<'a> {
-    fn new(rad: &'a Rad, known: &[(String, Issue)]) -> Filings<'a> {
+    fn new(rad: &'a Rad, known: &[OpenIssue]) -> Filings<'a> {
         Filings {
             rad,
             opened: known
                 .iter()
-                .map(|(rid, issue)| ((rid.clone(), issue.id.clone()), Some(issue.opened_at)))
+                .filter(|issue| issue.opened_at.is_some())
+                .map(|issue| ((issue.rid.clone(), issue.id.clone()), issue.opened_at))
                 .collect(),
         }
     }
@@ -248,9 +295,12 @@ fn durations(
 ) -> Option<f64> {
     let mut spans = Vec::new();
     for record in records {
-        let Some(end) = until(record) else { continue };
+        let Some(end) = until(record).filter(|_| !waiting(record)) else {
+            continue;
+        };
         let opened = filings.opened(&record.rid, &record.issue)?;
-        spans.push(as_f64((end - opened).whole_seconds()) / unit);
+        // A judgment before the filing time is clock skew, not a wait.
+        spans.push((as_f64((end - opened).whole_seconds()) / unit).max(0.0));
     }
     median(spans)
 }

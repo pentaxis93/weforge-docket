@@ -486,7 +486,7 @@ fn the_measurements_line_counts_stale_untriaged_issues_and_incomplete_runs() {
     let s = setup();
     let today = date!(2026 - 10 - 24);
     let forge = &s.world.forge;
-    forge.open_issue(
+    let stale = forge.open_issue(
         WEFORGE_RID,
         OPERATOR_DID,
         "Old",
@@ -527,14 +527,35 @@ fn the_measurements_line_counts_stale_untriaged_issues_and_incomplete_runs() {
     earlier.unfinished = vec!["the triage stage failed".to_string()];
     earlier.started_at = opened - Duration::days(1);
     s.ledger.write_journal(&earlier).unwrap();
+    // A deferral that waits is counted but its issue is never read.
+    let waiting = forge.open_issue(
+        WEFORGE_RID,
+        OPERATOR_DID,
+        "Later",
+        "Not yet.",
+        1_700_000_000_001,
+    );
+    s.write(&record(
+        &waiting,
+        datetime!(2020-01-01 00:00 UTC),
+        Some(deferral(date!(2027 - 06 - 01))),
+    ));
     let mut night = journal(today);
+    night.stages[0].notes = vec![format!("weforge: open issues {stale} {fresh} {waiting}")];
     night.completions = vec![completion(&fresh, true)];
+    let reads = s.world.rad_calls().len();
 
     let m = measure(&s.ledger, &s.config, &s.rad, &night, today).unwrap();
 
+    assert!(
+        s.world.rad_calls()[reads..]
+            .iter()
+            .all(|call| !call.contains(&waiting)),
+        "the waiting deferral was read"
+    );
     assert_eq!(
         measurements_line(&m),
-        "open_issues=2 triaged_within_one_run=1 filed_this_run=1 stale_untriaged=1 \
+        "open_issues=3 triaged_within_one_run=1 filed_this_run=1 stale_untriaged=1 \
          open_escalations=1 oldest_escalation_days=4 median_escalation_answer_hours=48.0 \
          median_filing_to_first_triage_hours=2.0 median_filing_to_solved_days=3.0 \
          routine_completions=1 corrections=1 wrong_call_rate=1.00 incomplete_runs=1"
@@ -679,4 +700,29 @@ fn brief_rerenders_the_same_text_from_the_ledger() {
         "{}",
         text(&unknown.stderr)
     );
+}
+
+#[test]
+fn a_judgment_dated_before_the_filing_counts_as_no_wait() {
+    let s = setup();
+    let today = date!(2026 - 10 - 24);
+    let issue = s.world.forge.open_issue(
+        WEFORGE_RID,
+        OPERATOR_DID,
+        "New",
+        "Recent.",
+        1_792_000_000_000,
+    );
+    let opened = s.rad.issue(WEFORGE_RID, &issue).unwrap().opened_at;
+    s.write(&record(
+        &issue,
+        opened - Duration::hours(5),
+        Some(routine()),
+    ));
+    let mut night = journal(today);
+    night.stages[0].notes = vec![format!("weforge: open issues {issue}")];
+
+    let m = measure(&s.ledger, &s.config, &s.rad, &night, today).unwrap();
+
+    assert_eq!(m.median_filing_to_first_triage_hours, Some(0.0));
 }

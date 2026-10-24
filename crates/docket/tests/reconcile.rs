@@ -923,11 +923,10 @@ fn an_unmet_deferral_is_not_read_or_mentioned() {
         .filter(|call| call.contains(&issue))
         .cloned()
         .collect();
-    // Sync's listing reads each issue once to see whether it is open, and the
-    // measurements read each open issue's filing time; nothing else reads
-    // this one.
-    assert_eq!(touching.len(), 2, "{touching:?}");
-    assert!(touching.iter().all(|call| call[..2] == ["cob", "show"]));
+    // Sync's listing reads each issue once to see whether it is open; nothing
+    // else reads this one.
+    assert_eq!(touching.len(), 1, "{touching:?}");
+    assert_eq!(touching[0][..2], ["cob", "show"]);
     assert!(s.journal(today).due_deferrals.is_empty());
     let notes = s.reconcile_notes(today).join("\n");
     assert!(!notes.contains(&issue[..7]), "{notes}");
