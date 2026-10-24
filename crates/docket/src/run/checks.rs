@@ -157,13 +157,11 @@ fn run_one(
 }
 
 /// Kills the check's whole process group, which it leads, so nothing it
-/// started keeps running in the worktree, and reaps the leader. `kill` is
-/// asked to signal the group; when it cannot be run, the leader alone is
-/// killed.
+/// started keeps running in the worktree, then the leader itself, in case it
+/// left the group, and reaps it.
 fn stop_group(child: &mut std::process::Child) {
-    if !process::kill_group(child.id()) {
-        let _ = child.kill();
-    }
+    process::kill_group(child.id());
+    let _ = child.kill();
     let _ = child.wait();
 }
 
@@ -251,17 +249,27 @@ mod tests {
             .unwrap()
             .unwrap_err();
         assert_eq!(failure.status, -1);
-        let child = std::fs::read_to_string(dir.path().join("child")).unwrap();
-        let proc = Path::new("/proc").join(child.trim());
-        let gone = Instant::now() + Duration::from_secs(5);
-        // A killed child no init process has reaped yet is a zombie, which
-        // runs nothing.
-        while proc.exists()
-            && !std::fs::read_to_string(proc.join("stat")).is_ok_and(|stat| stat.contains(") Z "))
-        {
-            assert!(Instant::now() < gone, "the check's child is still running");
-            std::thread::sleep(POLL);
-        }
+        process::assert_stopped(&dir.path().join("child"));
+    }
+
+    #[test]
+    fn a_check_that_leaves_its_process_group_is_still_stopped_at_the_timeout() {
+        let dir = tempfile::tempdir().unwrap();
+        // The check moves into the group of the process that started it.
+        let repo = repo(
+            &[&[
+                "perl",
+                "-e",
+                "setpgrp(0, getpgrp(getppid())) or die; sleep 30",
+            ]],
+            &[],
+        );
+        let started = Instant::now();
+        let failure = run_all(&repo, dir.path(), Duration::from_millis(500))
+            .unwrap()
+            .unwrap_err();
+        assert_eq!(failure.status, -1);
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 
     #[test]

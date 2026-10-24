@@ -12,6 +12,7 @@ agent-launch = { path = "crates/agent-launch" }
 docket-fakes = { path = "crates/docket-fakes" }
 clap = { version = "4.5", features = ["derive"] }
 libc = "0.2"
+rustix = { version = "1.1", features = ["process"] }
 schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }

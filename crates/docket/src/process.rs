@@ -2,6 +2,7 @@
 //! time: a call still running at its limit is killed with everything it
 //! started and fails naming the command.
 
+use rustix::process::{Pid, Signal};
 use std::io::{Error, ErrorKind, Result};
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Output, Stdio};
@@ -68,15 +69,16 @@ pub fn output(command: &mut Command, limit: Duration) -> Result<Output> {
     }
 }
 
-/// Kills the process group `group` leads; returns whether `kill` did.
-pub(crate) fn kill_group(group: u32) -> bool {
-    Command::new("kill")
-        .args(["-KILL", "--", &format!("-{group}")])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success())
+/// Kills the process group `group` leads, by a signal to the group rather
+/// than a `kill` program, so it does not depend on `PATH`.
+pub(crate) fn kill_group(group: u32) {
+    // The id of a child the works started, so never 0 or init's 1, which
+    // would make the signal reach far more than the group.
+    if let Some(group) = i32::try_from(group).ok().and_then(Pid::from_raw)
+        && group != Pid::INIT
+    {
+        let _ = rustix::process::kill_process_group(group, Signal::KILL);
+    }
 }
 
 /// The command as a reader would type it.
@@ -95,6 +97,26 @@ fn duration(limit: Duration) -> String {
         1 => "1 second".to_string(),
         _ if seconds >= 60 && seconds.is_multiple_of(60) => format!("{} minutes", seconds / 60),
         _ => format!("{seconds} seconds"),
+    }
+}
+
+/// Waits until the process whose id the file `pid` holds runs nothing, and
+/// fails the test after five seconds. A killed process no init process has
+/// reaped yet is a zombie, which runs nothing.
+#[cfg(test)]
+pub(crate) fn assert_stopped(pid: &std::path::Path) {
+    let pid = std::fs::read_to_string(pid).unwrap();
+    let proc = std::path::Path::new("/proc").join(pid.trim());
+    let gone = std::time::Instant::now() + Duration::from_secs(5);
+    while proc.exists()
+        && !std::fs::read_to_string(proc.join("stat")).is_ok_and(|stat| stat.contains(") Z "))
+    {
+        assert!(
+            std::time::Instant::now() < gone,
+            "process {} is still running",
+            pid.trim()
+        );
+        std::thread::sleep(Duration::from_millis(50));
     }
 }
 
@@ -117,18 +139,52 @@ mod tests {
 
     #[test]
     fn a_call_past_its_limit_is_killed_with_what_it_started_and_named() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = "sleep 30 & echo $! > child; sleep 30; wait";
         let started = Instant::now();
         let error = output(
-            Command::new("sh").args(["-c", "sleep 30 & sleep 30; wait"]),
+            Command::new("sh")
+                .args(["-c", script])
+                .current_dir(dir.path()),
             Duration::from_secs(1),
         )
         .unwrap_err();
         assert_eq!(error.kind(), ErrorKind::TimedOut);
         assert_eq!(
             error.to_string(),
-            "`sh -c sleep 30 & sleep 30; wait` did not finish within 1 second and was killed"
+            format!("`sh -c {script}` did not finish within 1 second and was killed")
         );
         assert!(started.elapsed() < Duration::from_secs(10));
+        assert_stopped(&dir.path().join("child"));
+    }
+
+    #[test]
+    fn calls_and_checks_past_their_limit_are_killed_with_no_kill_on_path() {
+        // A PATH holding only what the two tests run, and no `kill`.
+        let bin = tempfile::tempdir().unwrap();
+        let path = std::env::var_os("PATH").unwrap();
+        for program in ["sh", "sleep"] {
+            let found = std::env::split_paths(&path)
+                .map(|directory| directory.join(program))
+                .find(|candidate| candidate.is_file())
+                .unwrap();
+            std::os::unix::fs::symlink(found, bin.path().join(program)).unwrap();
+        }
+        for test in [
+            "process::tests::a_call_past_its_limit_is_killed_with_what_it_started_and_named",
+            "run::checks::tests::a_check_past_the_timeout_is_stopped_with_everything_it_started",
+        ] {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", test])
+                .env("PATH", bin.path())
+                .output()
+                .unwrap();
+            let shown = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && shown.contains(" 1 passed;"),
+                "{test} with no kill on PATH:\n{shown}"
+            );
+        }
     }
 
     #[test]

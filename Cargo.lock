@@ -139,6 +139,7 @@ dependencies = [
  "clap",
  "docket-fakes",
  "libc",
+ "rustix",
  "schemars",
  "serde",
  "serde_json",

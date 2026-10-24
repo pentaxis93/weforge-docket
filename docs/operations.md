@@ -95,11 +95,11 @@ variable the works holds reaches every worker. Give the service exactly this:
   proves nothing about the shell they do. Set it to the account's login shell,
   and set the same value in the service unit so the check and the harnesses
   agree;
-- `PATH`, holding `git`, `sh`, `kill`, `claude`, `codex`, `git-remote-rad` and
-  the programs the repositories' checks run, and not the real `rad`'s
-  directory. Radicle installs `git-remote-rad` beside `rad`, so the
-  directory that holds one holds the other: link `git-remote-rad` into a
-  directory on the service `PATH` that holds no `rad`, such as
+- `PATH`, holding `git`, `sh`, `claude`, `codex`, `git-remote-rad` and the
+  programs the repositories' checks run, and not the real `rad`'s directory.
+  Radicle installs `git-remote-rad` beside `rad`, so the directory that holds
+  one holds the other: link `git-remote-rad` into a directory on the service
+  `PATH` that holds no `rad`, such as
   `ln -s /opt/radicle/bin/git-remote-rad /usr/local/libexec/docket/git-remote-rad`
   with `/usr/local/libexec/docket` on `PATH`, and leave `/opt/radicle/bin` off
   it;
@@ -117,14 +117,13 @@ holds. Each run records the names of the variables it holds, never their
 values, in its journal's `environment` list, and the briefing's section 6 repeats
 them.
 
-**The service `PATH` holds `kill`.** A project check that runs past its limit
-is stopped together with everything it started: the works signals the check's
-whole process group through `kill`. Without `kill` the works can end only the
-check's lead process, and a build it spawned keeps running in the worktree.
-Each `rad` and `git` call the works makes is bounded the same way: ten minutes
-for one that reaches the network (a sync, fetch, push or clone) and two minutes
-for any other. A call still running at its limit is killed with everything it
-started, and fails with an error naming the command.
+**Checks and calls are bounded in time.** A project check that runs past its
+limit is stopped together with everything it started: the works signals the
+check's whole process group, so no build it spawned keeps running in the
+worktree. Each `rad` and `git` call the works makes is bounded the same way:
+ten minutes for one that reaches the network (a sync, fetch, push or clone) and
+two minutes for any other. A call still running at its limit is killed with
+everything it started, and fails with an error naming the command.
 
 **The service unit bounds the whole run.** A run is meant to end a few hours
 after the timer fires, at the soft deadline plus the last worker's timeout. Give
