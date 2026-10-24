@@ -14,10 +14,11 @@ use dispatch::tools::session::{self, Session};
 use serde_json::{Value, json};
 use std::ffi::OsString;
 use std::fs;
+use std::io::ErrorKind;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
-use std::time::Duration;
+use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 use support::{DID, World, text};
 use time::macros::date;
 
@@ -104,6 +105,44 @@ impl Remote {
     }
 }
 
+/// Runs the executable just written at `program` once, retrying while Linux
+/// reports it busy, so no later run of it can be refused. A file is busy
+/// while any process holds it open for writing, and a process another test
+/// thread forked while the file was being written holds that descriptor until
+/// it execs; once one run succeeds, no process holds it and none can inherit
+/// it any more. `args` must make the run harmless.
+fn settle(program: &Path, args: &[&str]) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let run = Command::new(program)
+            .args(args)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        match run {
+            Ok(_) => return,
+            Err(error) if error.kind() == ErrorKind::ExecutableFileBusy => {
+                assert!(
+                    Instant::now() < deadline,
+                    "{} stayed busy",
+                    program.display()
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("{} cannot run: {error}", program.display()),
+        }
+    }
+}
+
+/// Settles the shim and the pre-push hook `install` has just written. The
+/// shim refuses `rad issue` itself, before it runs the real `rad`, and the
+/// hook with no refs to push has nothing to refuse.
+fn settle_guards(guards: &Guards) {
+    settle(&guards.bin.join("rad"), &["issue"]);
+    settle(&guards.hooks.join("pre-push"), &[]);
+}
+
 /// Guards installed over a stand-in for the real `rad` that prints what it
 /// was given. The stand-in's path has a space and a quote in it.
 fn installed_guards() -> (tempfile::TempDir, Guards) {
@@ -113,7 +152,9 @@ fn installed_guards() -> (tempfile::TempDir, Guards) {
     let real = real.join("rad");
     fs::write(&real, "#!/bin/sh\necho \"real rad: $*\"\n").expect("the real rad");
     fs::set_permissions(&real, fs::Permissions::from_mode(0o755)).expect("an executable");
+    settle(&real, &[]);
     let guards = guards::install(&dir.path().join("work"), &real).expect("the guards install");
+    settle_guards(&guards);
     (dir, guards)
 }
 
@@ -137,6 +178,7 @@ impl Bench {
     fn new() -> Bench {
         let world = World::new();
         let guards = guards::install(&world.work, &world.bin.join("rad")).expect("guards");
+        settle_guards(&guards);
         let clone = world.work.join("repos").join("weforge");
         fs::create_dir_all(clone.parent().expect("a parent")).expect("the repos directory");
         git_ok(
