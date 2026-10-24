@@ -418,7 +418,9 @@ pub fn record_outcome(
 /// write bound: a comment naming the patch and the merged commit, then the
 /// state solved. The write is recorded, with the issue's history head after
 /// it, only once both have been made, so a write that did not complete never
-/// refuses the next attempt.
+/// refuses the next attempt. Each half is made only when the forge does not
+/// already show it, so an attempt that follows one that failed partway never
+/// repeats the comment or the state change.
 ///
 /// # Errors
 ///
@@ -445,16 +447,27 @@ pub fn resolve_issue(
         "Resolved by patch {}, merged as {}.",
         args.patch, args.commit
     );
-    rad.comment(rid, &args.issue, &body)?;
-    rad.set_state(rid, &args.issue, IssueState::Solved)
-        .map_err(|error| {
-            vec![format!(
-                "issue {} has the closing comment but is not solved, and nothing is recorded: \
-                 {error}",
-                args.issue
-            )]
-        })?;
-    // Both writes are made. The head recorded is the loop's own latest
+    // The forge is the ground truth of what an earlier attempt made: only the
+    // loop's own comment with exactly this text counts as made.
+    let shown = rad.issue(rid, &args.issue)?;
+    let commented = shown
+        .comments
+        .iter()
+        .any(|comment| comment.author == did && comment.body == body);
+    if !commented {
+        rad.comment(rid, &args.issue, &body)?;
+    }
+    if shown.state != IssueState::Solved {
+        rad.set_state(rid, &args.issue, IssueState::Solved)
+            .map_err(|error| {
+                vec![format!(
+                    "issue {} has the closing comment but is not solved, and nothing is \
+                     recorded: {error}",
+                    args.issue
+                )]
+            })?;
+    }
+    // Both halves are on the forge. The head recorded is the loop's own latest
     // operation, so an operation another identity makes after it still counts
     // as since the write. When the history cannot be read again, the head
     // before the writes stands in: what follows it is the loop's own, which

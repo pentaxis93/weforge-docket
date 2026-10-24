@@ -591,16 +591,15 @@ fn resolve(issue: &str) -> ResolveIssue {
     }
 }
 
-/// `rad` that refuses `refused` (such as `issue state`) and passes everything
-/// else to the world's fake.
-fn refusing_rad(world: &World, rad: &Rad, refused: &str) -> Rad {
-    let script = world
-        .root()
-        .join(format!("rad-refusing-{}", refused.replace(' ', "-")));
+/// `rad` that runs the shell `prelude` (which sees the arguments and may stop
+/// early) and then passes the call to the world's fake. The world's `PATH`
+/// holds no coreutils, so a prelude uses only shell builtins and `$RAD`.
+fn scripted_rad(world: &World, rad: &Rad, name: &str, prelude: &str) -> Rad {
+    let script = world.root().join(name);
     fs::write(
         &script,
         format!(
-            "#!/bin/sh\ncase \"$1 $2\" in \"{refused}\") echo \"✗ Error: refused for the test\"; exit 1;; esac\nexec {} \"$@\"\n",
+            "#!/bin/sh\nRAD={}\n{prelude}\nexec \"$RAD\" \"$@\"\n",
             world.bin.join("rad").display()
         ),
     )
@@ -611,6 +610,39 @@ fn refusing_rad(world: &World, rad: &Rad, refused: &str) -> Rad {
         rad_home: rad.rad_home.clone(),
         env: rad.env.clone(),
     }
+}
+
+/// `rad` that refuses `refused` (such as `issue state`) and passes everything
+/// else to the world's fake.
+fn refusing_rad(world: &World, rad: &Rad, refused: &str) -> Rad {
+    scripted_rad(
+        world,
+        rad,
+        &format!("rad-refusing-{}", refused.replace(' ', "-")),
+        &format!(
+            "case \"$1 $2\" in \"{refused}\") echo \"✗ Error: refused for the test\"; exit 1;; esac"
+        ),
+    )
+}
+
+/// The loop's closing comments on `issue`, and the operations that changed
+/// its state.
+fn closing_writes(rad: &Rad, issue: &str) -> (usize, usize) {
+    let body = format!("Resolved by patch {PATCH}, merged as {COMMIT}.");
+    let shown = rad.issue(WEFORGE_RID, issue).expect("the issue reads");
+    let comments = shown
+        .comments
+        .iter()
+        .filter(|comment| comment.author == DID && comment.body == body)
+        .count();
+    let states = rad
+        .issue_history(WEFORGE_RID, issue)
+        .expect("the history reads")
+        .ops
+        .iter()
+        .filter(|op| op.actions.iter().any(|action| action == "lifecycle"))
+        .count();
+    (comments, states)
 }
 
 #[test]
@@ -695,11 +727,106 @@ fn a_closing_write_that_does_not_complete_records_nothing() {
     assert!(problems[0].contains("refused for the test"), "{problems:?}");
     assert!(problems[0].contains("nothing is recorded"), "{problems:?}");
     assert_eq!(ledger.triage(WEFORGE_RID, &issue).unwrap().unwrap(), before);
-    // The next attempt is not refused by the bound.
+    assert_eq!(closing_writes(&rad, &issue), (1, 0));
+    // The next attempt is not refused by the bound, and it makes only the
+    // half the forge does not show.
     tools::resolve_issue(&ledger, &rad, DID, WEFORGE_RID, &resolve(&issue), now).unwrap();
     let record = ledger.triage(WEFORGE_RID, &issue).unwrap().unwrap();
     assert_eq!(record.writes.len(), 1);
     assert_eq!(record.status, RecordStatus::Resolved);
+    assert_eq!(closing_writes(&rad, &issue), (1, 1));
+    assert_eq!(
+        rad.issue(WEFORGE_RID, &issue).unwrap().state,
+        dispatch::forge::IssueState::Solved
+    );
+}
+
+#[test]
+fn a_comment_made_but_reported_as_failed_is_not_repeated() {
+    let world = World::new();
+    let (issue, ledger, rad) = resolvable(&world);
+    let lossy = scripted_rad(
+        &world,
+        &rad,
+        "rad-lossy",
+        "if [ \"$1 $2\" = \"issue comment\" ]; then \"$RAD\" \"$@\" >/dev/null; echo \"✗ Error: the answer was lost\"; exit 1; fi",
+    );
+    let now = OffsetDateTime::now_utc();
+    let problems =
+        tools::resolve_issue(&ledger, &lossy, DID, WEFORGE_RID, &resolve(&issue), now).unwrap_err();
+    assert!(problems[0].contains("the answer was lost"), "{problems:?}");
+    assert!(
+        ledger
+            .triage(WEFORGE_RID, &issue)
+            .unwrap()
+            .unwrap()
+            .writes
+            .is_empty()
+    );
+    assert_eq!(closing_writes(&rad, &issue), (1, 0));
+    tools::resolve_issue(&ledger, &rad, DID, WEFORGE_RID, &resolve(&issue), now).unwrap();
+    assert_eq!(closing_writes(&rad, &issue), (1, 1));
+    assert_eq!(
+        ledger
+            .triage(WEFORGE_RID, &issue)
+            .unwrap()
+            .unwrap()
+            .writes
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_closing_write_the_ledger_cannot_record_is_not_repeated() {
+    let world = World::new();
+    let (issue, ledger, rad) = resolvable(&world);
+    let records = ledger
+        .triage_path(WEFORGE_RID, &issue)
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o555)).unwrap();
+    let now = OffsetDateTime::now_utc();
+    let failed = tools::resolve_issue(&ledger, &rad, DID, WEFORGE_RID, &resolve(&issue), now);
+    fs::set_permissions(&records, fs::Permissions::from_mode(0o755)).unwrap();
+    let problems = failed.unwrap_err();
+    assert!(problems[0].starts_with("cannot write "), "{problems:?}");
+    assert!(
+        ledger
+            .triage(WEFORGE_RID, &issue)
+            .unwrap()
+            .unwrap()
+            .writes
+            .is_empty()
+    );
+    assert_eq!(closing_writes(&rad, &issue), (1, 1));
+    tools::resolve_issue(&ledger, &rad, DID, WEFORGE_RID, &resolve(&issue), now).unwrap();
+    assert_eq!(closing_writes(&rad, &issue), (1, 1));
+    let record = ledger.triage(WEFORGE_RID, &issue).unwrap().unwrap();
+    assert_eq!(record.writes.len(), 1);
+    assert_eq!(record.status, RecordStatus::Resolved);
+    let history = rad.issue_history(WEFORGE_RID, &issue).unwrap();
+    assert_eq!(record.writes[0].history_head_after, history.head());
+}
+
+#[test]
+fn a_matching_comment_by_another_identity_is_not_the_loops() {
+    let world = World::new();
+    let (issue, ledger, rad) = resolvable(&world);
+    let body = format!("Resolved by patch {PATCH}, merged as {COMMIT}.");
+    world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "comment", "body": body, "replyTo": issue})],
+    );
+    let now = OffsetDateTime::now_utc();
+    tools::resolve_issue(&ledger, &rad, DID, WEFORGE_RID, &resolve(&issue), now).unwrap();
+    assert_eq!(closing_writes(&rad, &issue), (1, 1));
+    let shown = rad.issue(WEFORGE_RID, &issue).unwrap();
+    assert_eq!(shown.comments.len(), 2);
 }
 
 #[test]
@@ -712,24 +839,16 @@ fn a_closing_write_whose_history_cannot_be_read_again_still_binds() {
         .head()
         .to_string();
     // A `rad` whose second `cob log` fails: the first is the bound's read.
-    // The world's `PATH` holds no `touch`, so the script uses only builtins.
-    let script = world.root().join("rad-forgetful");
     let marker = world.root().join("logged-once");
-    fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\nif [ \"$1 $2\" = \"cob log\" ]; then\n  if [ -e {marker} ]; then echo \"✗ Error: log unavailable\"; exit 1; fi\n  : > {marker}\nfi\nexec {rad} \"$@\"\n",
-            marker = marker.display(),
-            rad = world.bin.join("rad").display()
+    let forgetful = scripted_rad(
+        &world,
+        &rad,
+        "rad-forgetful",
+        &format!(
+            "if [ \"$1 $2\" = \"cob log\" ]; then\n  if [ -e {m} ]; then echo \"✗ Error: log unavailable\"; exit 1; fi\n  : > {m}\nfi",
+            m = marker.display()
         ),
-    )
-    .unwrap();
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    let forgetful = Rad {
-        bin: script,
-        rad_home: rad.rad_home.clone(),
-        env: rad.env.clone(),
-    };
+    );
     let now = OffsetDateTime::now_utc();
     let text =
         tools::resolve_issue(&ledger, &forgetful, DID, WEFORGE_RID, &resolve(&issue), now).unwrap();
