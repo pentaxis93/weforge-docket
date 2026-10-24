@@ -1,0 +1,19 @@
+# agent-types.toml: the loop's capability tiers, bound to harnesses and models.
+format_version = 1
+
+[tiers.trusted]
+description = "The level trusted to change repositories unattended, at high effort."
+harness = "claude"
+model = "claude-opus-5-5"
+effort = "high"
+
+[tiers.second_opinion]
+description = "The same level on a different model family, at high effort, so a review is fresh eyes and not a cheaper pair."
+harness = "codex"
+model = "gpt-6-astra"
+effort = "high"
+
+[roles]
+triage = "trusted"
+implement = "trusted"
+ship = "second_opinion"
