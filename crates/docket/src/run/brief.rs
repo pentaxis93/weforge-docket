@@ -131,6 +131,7 @@ fn compose(
         records.extend(ledger.triages(&repository.rid)?);
     }
     let escalations = ledger.escalations()?;
+    let folded = ledger.folded_into(journal.date)?;
     let standing = standing_deferrals(config, journal, &records);
     let newly_standing = standing
         .iter()
@@ -145,6 +146,13 @@ fn compose(
     );
     heading(&mut text, "1. Routine changes completed");
     list(&mut text, &completed_items(config, journal, &records));
+    for earlier in &folded {
+        interrupted(
+            &mut text,
+            earlier,
+            &completed_items(config, earlier, &records),
+        );
+    }
 
     heading(&mut text, "2. Escalations");
     let (new, old): (Vec<&Escalation>, Vec<&Escalation>) = escalations
@@ -180,9 +188,21 @@ fn compose(
         &mut text,
         &unfinished_items(config, journal, &records, &escalations),
     );
+    for earlier in &folded {
+        let mut items = vec![format!(
+            "The run of {} stopped before it briefed; what it recorded is listed here.",
+            date_text(earlier.date)
+        )];
+        items.extend(earlier.unfinished.iter().cloned());
+        items.extend(earlier.notices.iter().cloned());
+        interrupted(&mut text, earlier, &items);
+    }
 
     heading(&mut text, "5. Audit sample");
     list(&mut text, &audit_items(config, journal));
+    for earlier in &folded {
+        interrupted(&mut text, earlier, &audit_items(config, earlier));
+    }
 
     heading(&mut text, "6. Measurements");
     match &journal.measurements {
@@ -242,9 +262,23 @@ fn due_items(config: &Config, journal: &RunJournal, standing: &[&TriageRecord]) 
     due
 }
 
-/// What the run could not finish, the answers the loop could not read and
-/// the identifiers it was given that it never raised. When the deadline
-/// skipped Triage, also the routes it left unwritten.
+/// Under a subheading naming the interrupted run `earlier`, the items of a
+/// section it recorded, when there are any.
+fn interrupted(text: &mut String, earlier: &RunJournal, items: &[String]) {
+    if items.is_empty() {
+        return;
+    }
+    text.push('\n');
+    subheading(
+        text,
+        &format!("From the interrupted run of {}", date_text(earlier.date)),
+    );
+    list(text, items);
+}
+
+/// What the run could not finish, what it noticed, the answers the loop could
+/// not read and the identifiers it was given that it never raised. When the
+/// deadline skipped Triage, also the routes it left unwritten.
 fn unfinished_items(
     config: &Config,
     journal: &RunJournal,
@@ -252,6 +286,7 @@ fn unfinished_items(
     escalations: &[Escalation],
 ) -> Vec<String> {
     let mut unfinished = journal.unfinished.clone();
+    unfinished.extend(journal.notices.iter().cloned());
     for escalation in escalations {
         if let EscalationStatus::Unreadable { file, problem } = &escalation.status {
             unfinished.push(format!(

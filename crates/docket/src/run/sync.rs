@@ -130,8 +130,11 @@ mod tests {
             unfinished: Vec::new(),
             due_deferrals: Vec::new(),
             unknown_answers: Vec::new(),
+            notices: Vec::new(),
+            environment: Vec::new(),
             measurements: None,
             complete: false,
+            folded_into: None,
         }
     }
 

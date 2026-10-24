@@ -181,7 +181,8 @@ impl Ledger {
         read_all(&self.root.join("runs"), |name| has_extension(name, "json"))
     }
 
-    /// The latest journal of a day before `date`.
+    /// The latest journal of a day before `date` that briefed on its own: a
+    /// run folded into a later briefing is passed over.
     ///
     /// # Errors
     ///
@@ -190,7 +191,21 @@ impl Ledger {
         Ok(self
             .journals()?
             .into_iter()
-            .rfind(|journal| journal.date < date))
+            .rfind(|journal| journal.date < date && journal.folded_into.is_none()))
+    }
+
+    /// The journals of the runs folded into the briefing of `date`, oldest
+    /// first.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first read or parse failure.
+    pub fn folded_into(&self, date: Date) -> Result<Vec<RunJournal>> {
+        Ok(self
+            .journals()?
+            .into_iter()
+            .filter(|journal| journal.folded_into == Some(date))
+            .collect())
     }
 
     /// Every correction note in file-name order, each under a `## <file>`
@@ -583,8 +598,11 @@ mod tests {
             unfinished: Vec::new(),
             due_deferrals: Vec::new(),
             unknown_answers: Vec::new(),
+            notices: Vec::new(),
+            environment: Vec::new(),
             measurements: None,
             complete: false,
+            folded_into: None,
         }
     }
 

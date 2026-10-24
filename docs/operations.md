@@ -104,6 +104,20 @@ are the only variables beyond the list that the service environment carries.
 is stopped together with everything it started: the works signals the check's
 whole process group through `kill`. Without `kill` the works can end only the
 check's lead process, and a build it spawned keeps running in the worktree.
+Each `rad` and `git` call the works makes is bounded the same way: ten minutes
+for one that reaches the network (a sync, fetch, push or clone) and two minutes
+for any other. A call still running at its limit is killed with everything it
+started, and fails with an error naming the command.
+
+**The service unit bounds the whole run.** A run is meant to end a few hours
+after the timer fires, at the soft deadline plus the last worker's timeout. Give
+the unit a limit well below a day, so a run that hangs is stopped before the
+next night's firing: `RuntimeMaxSec=12h` on a `Type=exec` or `Type=simple`
+unit. systemd ignores `RuntimeMaxSec=` on a `Type=oneshot` unit, whose limit is
+`TimeoutStartSec=12h`. Either way systemd ends the run with SIGTERM, the run
+stops between steps, and the next firing resumes the day. A firing that finds
+the lock held by a run that began more than twenty hours ago exits 1 and names
+the lock and its age, so a hung run is not mistaken for a run in progress.
 
 ## The configuration
 
@@ -176,14 +190,15 @@ resumed by running the same day again. The date defaults to today in UTC. A
 run for a past date is already past its deadline and launches nothing; it still
 completes the stages that need no worker, and the briefing.
 A firing that finds another run holding the work area's lock prints that and
-does nothing. A day that is already complete is not rendered again; running it
+does nothing, unless that run began more than twenty hours ago: then it exits 1
+with a message naming the lock and how long it has been held. A day that is already complete is not rendered again; running it
 repeats only the network steps, which is how a briefing that never reached the
 network gets there.
 
 | Exit code | Meaning |
 | --- | --- |
 | 0 | Every stage finished and nothing is unfinished, or another run holds the lock. |
-| 1 | Every stage finished, with work or launches left unfinished. The briefing says which. |
+| 1 | Every stage finished, with work or launches left unfinished. The briefing says which. Also a firing that finds the lock held by a run that began more than twenty hours ago. |
 | 2 | The command failed: an unreadable or invalid configuration, a stage that failed after it was recorded, a signal, or a usage error. The message is on standard error. |
 | 3 | The briefing was written and committed but could not be put on the network. Standard error names the step: the fetch, the push, the announcement, or a conflict with a newer push. |
 
@@ -257,8 +272,14 @@ to report says `None.`:
    fourteen days with no current triage (the loop is working when that stays at
    zero), the open escalations and their age, and the wrong-call rate.
 
-A briefing that did not appear means the loop did not run. A quiet night still
-produces a short briefing with the counts and the standing items.
+A quiet night still produces a short briefing with the counts and the standing
+items. A run that stops before its briefing, by a signal, a crash or a failure
+of the briefing itself, leaves that night without one. The next run's briefing
+then carries what the stopped run recorded: its completions, its unfinished
+work and its audit sample, each under "From the interrupted run of
+<date>" in sections 1, 4 and 5. No briefing for a night, and no such block the
+morning after, means the loop did not run, or that a run still holds the lock.
+
 
 ## Answering an escalation
 

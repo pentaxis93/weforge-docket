@@ -90,7 +90,9 @@ pub fn measure(
         incomplete_runs: u32::try_from(
             journals
                 .iter()
-                .filter(|journal| !journal.unfinished.is_empty())
+                .filter(|other| {
+                    (other.date != journal.date && !other.complete) || !other.unfinished.is_empty()
+                })
                 .count(),
         )
         .map_err(|_| Error::new("too many runs to count"))?,

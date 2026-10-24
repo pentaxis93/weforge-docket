@@ -283,8 +283,20 @@ pub struct RunJournal {
     pub unfinished: Vec<String>,
     pub due_deferrals: Vec<String>,
     pub unknown_answers: Vec<String>,
+    /// What the operator should know that left no work unfinished, listed
+    /// under unfinished work without counting against the run.
+    #[serde(default)]
+    pub notices: Vec<String>,
+    /// The names, never the values, of the works' environment variables
+    /// when the run began.
+    #[serde(default)]
+    pub environment: Vec<String>,
     pub measurements: Option<Measurements>,
     pub complete: bool,
+    /// For a run that stopped before it briefed: the later run whose
+    /// briefing carries what it recorded.
+    #[serde(default, with = "ymd::option")]
+    pub folded_into: Option<Date>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]

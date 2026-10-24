@@ -65,8 +65,11 @@ fn journal(date: Date) -> RunJournal {
         unfinished: Vec::new(),
         due_deferrals: Vec::new(),
         unknown_answers: Vec::new(),
+        notices: Vec::new(),
+        environment: Vec::new(),
         measurements: None,
         complete: true,
+        folded_into: None,
     }
 }
 
@@ -560,6 +563,22 @@ fn the_measurements_line_counts_stale_untriaged_issues_and_incomplete_runs() {
          median_filing_to_first_triage_hours=2.0 median_filing_to_solved_days=3.0 \
          routine_completions=1 corrections=1 wrong_call_rate=1.00 incomplete_runs=1"
     );
+}
+
+#[test]
+fn a_run_that_never_briefed_counts_as_incomplete() {
+    let s = setup();
+    let today = date!(2026 - 10 - 24);
+    let mut stopped = journal(today - Duration::days(1));
+    stopped.complete = false;
+    s.ledger.write_journal(&stopped).unwrap();
+    s.ledger
+        .write_journal(&journal(today - Duration::days(2)))
+        .unwrap();
+
+    let m = measure(&s.ledger, &s.config, &s.rad, &journal(today), today).unwrap();
+
+    assert_eq!(m.incomplete_runs, 1);
 }
 
 #[test]

@@ -4,15 +4,21 @@
 mod support;
 
 use docket::forge::Rad;
+use docket::ledger::Ledger;
 use docket::ledger::git::LedgerGit;
-use docket::ledger::records::{FORMAT_VERSION, RunJournal, Stage, StageResult};
+use docket::ledger::records::{
+    Completion, DATE_FORMAT, Escalation, EscalationStatus, FORMAT_VERSION, RunJournal, Stage,
+    StageResult,
+};
 use serde_json::{Value, json};
 use std::fs::{self, File};
+use std::io::Write;
 use std::path::Path;
 use std::process::Command;
 use support::{World, text};
-use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use time::macros::date;
+use time::{Date, OffsetDateTime};
 
 /// A date long past, whose deadline has long passed.
 const LONG_AGO: &str = "2020-01-01";
@@ -174,6 +180,155 @@ fn a_second_firing_while_the_lock_is_held_does_nothing() {
 }
 
 #[test]
+fn a_firing_that_finds_the_lock_held_for_a_day_exits_1_naming_the_lock_and_its_age() {
+    let world = World::new();
+    fs::create_dir_all(&world.work).expect("the work area");
+    let mut lock = File::options()
+        .create(true)
+        .append(true)
+        .open(world.work.join(".docket.lock"))
+        .expect("the lock file");
+    let began = (OffsetDateTime::now_utc() - time::Duration::hours(21))
+        .format(&Rfc3339)
+        .expect("an instant formats");
+    writeln!(lock, "{began}").expect("the lock names its run's start");
+    lock.try_lock().expect("the test takes the lock");
+
+    let output = world.run(&world.today());
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    assert_eq!(
+        text(&output.stderr).trim(),
+        format!(
+            "docket: {}/.docket.lock has been held for 21 hours by a run that began at {began}; \
+             that run may be hung: stop it, then run its day again",
+            world.work.display()
+        )
+    );
+    assert!(!world.ledger().exists());
+    assert!(world.rad_calls().is_empty());
+}
+
+#[test]
+fn a_run_writes_its_start_into_the_lock() {
+    let world = World::new();
+    let before = OffsetDateTime::now_utc();
+
+    assert_eq!(world.run(&world.today()).status.code(), Some(0));
+
+    let written = fs::read_to_string(world.work.join(".docket.lock")).expect("the lock file");
+    let began = OffsetDateTime::parse(written.trim(), &Rfc3339).expect("an instant");
+    assert!(began >= before - time::Duration::seconds(1), "{written}");
+}
+
+/// The world's ledger, founded as a first run founds it.
+fn founded_ledger(world: &World) -> Ledger {
+    let config = docket::config::load(&world.config).expect("the world loads");
+    let mut rad = Rad::new(&config);
+    rad.env.extend(world.fake_env());
+    LedgerGit::open_or_create(&config, &rad)
+        .expect("the ledger is founded")
+        .1
+}
+
+/// A run of `date` with no stage finished.
+fn bare_journal(date: Date, complete: bool) -> RunJournal {
+    let started = date.with_hms(1, 0, 0).expect("a time of day").assume_utc();
+    RunJournal {
+        format_version: FORMAT_VERSION,
+        date,
+        started_at: started,
+        deadline_at: started + time::Duration::hours(5),
+        stages: Vec::new(),
+        launches: Vec::new(),
+        completions: Vec::new(),
+        unfinished: Vec::new(),
+        due_deferrals: Vec::new(),
+        unknown_answers: Vec::new(),
+        notices: Vec::new(),
+        environment: Vec::new(),
+        measurements: None,
+        complete,
+        folded_into: None,
+    }
+}
+
+fn day(date: Date) -> String {
+    date.format(DATE_FORMAT).expect("a date formats")
+}
+
+#[test]
+fn a_run_after_an_interrupted_one_briefs_what_that_run_recorded_once() {
+    let world = World::new();
+    let ledger = founded_ledger(&world);
+    let today = Date::parse(&world.today(), DATE_FORMAT).expect("a date");
+    let yesterday = today - time::Duration::days(1);
+    ledger
+        .write_journal(&bare_journal(today - time::Duration::days(2), true))
+        .expect("the journal is written");
+    let mut interrupted = bare_journal(yesterday, false);
+    interrupted.completions = vec![Completion {
+        rid: world.weforge_rid().to_string(),
+        issue: "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678".to_string(),
+        patch: "0e3878c703bde7fe620ec1eed4c75095421d7798".to_string(),
+        commit: "5f1d3a7c9e2b4d6f8a0c1e3b5d7f9a1c3e5b7d9f".to_string(),
+        delivery: "merged, no delivery procedure".to_string(),
+        audited: true,
+    }];
+    interrupted.unfinished = vec!["weforge a1b2c3d: the closing write was not made".to_string()];
+    ledger
+        .write_journal(&interrupted)
+        .expect("the journal is written");
+    ledger
+        .write_escalation(&Escalation {
+            format_version: FORMAT_VERSION,
+            id: "esc-raised-in-the-interrupted-run".to_string(),
+            rid: world.weforge_rid().to_string(),
+            issue: None,
+            raised: yesterday,
+            decision: "Whether the interrupted run's question stands.".to_string(),
+            options: Vec::new(),
+            evidence: "Raised before the run stopped.".to_string(),
+            patch: None,
+            status: EscalationStatus::Standing,
+        })
+        .expect("the escalation is written");
+
+    let output = world.run(&day(today));
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let shown = briefing(&world, &day(today));
+    let block = format!("### From the interrupted run of {}", day(yesterday));
+    assert_eq!(shown.matches(&block).count(), 3, "{shown}");
+    for line in [
+        "- weforge a1b2c3d: patch 0e3878c, merged as 5f1d3a7; merged, no delivery procedure.",
+        &format!(
+            "- The run of {} stopped before it briefed; what it recorded is listed here.",
+            day(yesterday)
+        ),
+        "- weforge a1b2c3d: the closing write was not made",
+        "- glance: weforge a1b2c3d, patch 0e3878c, commit 5f1d3a7",
+    ] {
+        assert!(shown.contains(line), "{line} is missing:\n{shown}");
+    }
+    let new = &shown[shown.find("### New this run").expect("new escalations")
+        ..shown.find("### Standing").expect("standing escalations")];
+    assert!(
+        new.contains("esc-raised-in-the-interrupted-run"),
+        "the interrupted run does not bound what is new:\n{shown}"
+    );
+    assert_eq!(
+        journal_file(&world, &day(yesterday))["folded_into"],
+        day(today)
+    );
+
+    let tomorrow = today + time::Duration::days(1);
+    assert_eq!(world.run(&day(tomorrow)).status.code(), Some(0));
+    let later = briefing(&world, &day(tomorrow));
+    assert!(!later.contains("From the interrupted run"), "{later}");
+}
+
+#[test]
 fn a_rerun_of_a_complete_date_changes_nothing() {
     let world = World::new();
     let today = world.today();
@@ -268,8 +423,11 @@ fn a_run_resumes_at_the_first_incomplete_stage() {
             unfinished: Vec::new(),
             due_deferrals: Vec::new(),
             unknown_answers: Vec::new(),
+            notices: Vec::new(),
+            environment: Vec::new(),
             measurements: None,
             complete: false,
+            folded_into: None,
         })
         .expect("the journal is written");
 

@@ -25,6 +25,7 @@ use crate::ledger::records::{DATE_FORMAT, FORMAT_VERSION, RunJournal, Stage, Sta
 use crate::ledger::store::Ledger;
 use agent_launch::Interrupt;
 use std::path::{Path, PathBuf};
+use time::format_description::well_known::Rfc3339;
 use time::{Date, OffsetDateTime};
 
 /// The stages in the order every run touches them.
@@ -42,6 +43,9 @@ const COMPLETE: u8 = 0;
 const UNFINISHED: u8 = 1;
 /// The exit code of a run whose briefing could not be put on the network.
 const NOT_PUBLISHED: u8 = 3;
+
+/// A lock held longer than this belongs to a run that is taken to be hung.
+const STALE_LOCK_HOURS: i64 = 20;
 
 /// One night's run in progress.
 pub struct Run {
@@ -62,7 +66,8 @@ pub struct Run {
 /// returns the command's exit code: 0 when every stage finished with nothing
 /// unfinished, 1 when work or launches were left, 3 when the briefing could
 /// not be put on the network. A run that finds another holding the work
-/// area's lock does nothing and returns 0.
+/// area's lock does nothing and returns 0, or 1 when that run began more than
+/// twenty hours ago.
 ///
 /// # Errors
 ///
@@ -71,12 +76,9 @@ pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8> {
     let config = config::load(config_path)?;
     let catalog = Catalog::compiled()?;
     catalog.require_harnesses(&std::env::var_os("PATH").unwrap_or_default())?;
-    let Some(_lock) = lock::take(&config.work)? else {
-        println!(
-            "a docket run holds {}; this firing does nothing",
-            lock::path(&config.work).display()
-        );
-        return Ok(COMPLETE);
+    let _lock = match lock::take(&config.work)? {
+        lock::Taken::Lock(lock) => lock,
+        lock::Taken::Held { since } => return Ok(held(&config.work, since)),
     };
     // Before any thread or child process: a file written while another thread
     // forks makes the later exec of it fail as busy.
@@ -100,7 +102,10 @@ pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8> {
             });
         }
         Some(journal) => journal,
-        None => begin(&config, date),
+        None => {
+            fold_interrupted(&ledger, date)?;
+            begin(&config, date)
+        }
     };
     let docket_bin =
         std::env::current_exe().context(|| "cannot find the docket executable".to_string())?;
@@ -119,6 +124,53 @@ pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8> {
     run.cycle()
 }
 
+/// What a firing that finds the lock held exits with: 0, doing nothing, or 1
+/// when the run holding it began more than [`STALE_LOCK_HOURS`] ago, saying
+/// so.
+fn held(work: &Path, since: Option<OffsetDateTime>) -> u8 {
+    let lock = lock::path(work);
+    let age = since.map(|since| OffsetDateTime::now_utc() - since);
+    match age {
+        Some(age) if age.whole_hours() >= STALE_LOCK_HOURS => {
+            eprintln!(
+                "docket: {} has been held for {} hours by a run that began at {}; that run \
+                 may be hung: stop it, then run its day again",
+                lock.display(),
+                age.whole_hours(),
+                since
+                    .and_then(|since| since.format(&Rfc3339).ok())
+                    .unwrap_or_default()
+            );
+            UNFINISHED
+        }
+        _ => {
+            println!(
+                "a docket run holds {}; this firing does nothing",
+                lock.display()
+            );
+            COMPLETE
+        }
+    }
+}
+
+/// Marks the latest run before `date` as folded into `date`'s briefing when
+/// it stopped before it briefed and no briefing carries it yet, so the
+/// briefing of `date` reports what it recorded.
+fn fold_interrupted(ledger: &Ledger, date: Date) -> Result<()> {
+    let latest = ledger
+        .journals()?
+        .into_iter()
+        .rfind(|journal| journal.date < date);
+    if let Some(mut journal) = latest
+        && !journal.complete
+        && journal.folded_into.is_none()
+    {
+        journal.folded_into = Some(date);
+        ledger.write_journal(&journal)?;
+    }
+    Ok(())
+}
+
 /// A journal for a run that has finished no stage.
 fn begin(config: &Config, date: Date) -> RunJournal {
     RunJournal {
@@ -132,8 +184,11 @@ fn begin(config: &Config, date: Date) -> RunJournal {
         unfinished: Vec::new(),
         due_deferrals: Vec::new(),
         unknown_answers: Vec::new(),
+        notices: Vec::new(),
+        environment: Vec::new(),
         measurements: None,
         complete: false,
+        folded_into: None,
     }
 }
 
