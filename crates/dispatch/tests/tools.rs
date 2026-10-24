@@ -594,21 +594,20 @@ fn resolve(issue: &str) -> ResolveIssue {
 /// `rad` that runs the shell `prelude` (which sees the arguments and may stop
 /// early) and then passes the call to the world's fake. The world's `PATH`
 /// holds no coreutils, so a prelude uses only shell builtins and `$RAD`.
-fn scripted_rad(world: &World, rad: &Rad, name: &str, prelude: &str) -> Rad {
-    let script = world.root().join(name);
-    fs::write(
-        &script,
-        format!(
-            "#!/bin/sh\nRAD={}\n{prelude}\nexec \"$RAD\" \"$@\"\n",
-            world.bin.join("rad").display()
-        ),
-    )
-    .expect("the test setup holds");
-    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).expect("the test setup holds");
+///
+/// The script is the checked-in `tests/fixtures/rad-scripted`, with the
+/// prelude passed in its environment. A script written by the test would
+/// fail now and then with `Text file busy`: a process another test thread
+/// forks while the file is open for writing holds that descriptor until it
+/// execs, and Linux refuses to execute a file open for writing.
+fn scripted_rad(world: &World, rad: &Rad, prelude: &str) -> Rad {
+    let mut env = rad.env.clone();
+    env.push(("DISPATCH_TEST_RAD".into(), world.bin.join("rad").into()));
+    env.push(("DISPATCH_TEST_PRELUDE".into(), prelude.into()));
     Rad {
-        bin: script,
+        bin: Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted"),
         rad_home: rad.rad_home.clone(),
-        env: rad.env.clone(),
+        env,
     }
 }
 
@@ -618,7 +617,6 @@ fn refusing_rad(world: &World, rad: &Rad, refused: &str) -> Rad {
     scripted_rad(
         world,
         rad,
-        &format!("rad-refusing-{}", refused.replace(' ', "-")),
         &format!(
             "case \"$1 $2\" in \"{refused}\") echo \"✗ Error: refused for the test\"; exit 1;; esac"
         ),
@@ -748,7 +746,6 @@ fn a_comment_made_but_reported_as_failed_is_not_repeated() {
     let lossy = scripted_rad(
         &world,
         &rad,
-        "rad-lossy",
         "if [ \"$1 $2\" = \"issue comment\" ]; then \"$RAD\" \"$@\" >/dev/null; echo \"✗ Error: the answer was lost\"; exit 1; fi",
     );
     let now = OffsetDateTime::now_utc();
@@ -843,7 +840,6 @@ fn a_closing_write_whose_history_cannot_be_read_again_still_binds() {
     let forgetful = scripted_rad(
         &world,
         &rad,
-        "rad-forgetful",
         &format!(
             "if [ \"$1 $2\" = \"cob log\" ]; then\n  if [ -e {m} ]; then echo \"✗ Error: log unavailable\"; exit 1; fi\n  : > {m}\nfi",
             m = marker.display()
