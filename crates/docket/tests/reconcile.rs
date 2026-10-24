@@ -1108,3 +1108,31 @@ fn a_routine_answer_to_a_patch_escalation_is_unreadable() {
     );
     assert_eq!(s.record(&issue), before);
 }
+
+#[test]
+fn release_deferrals_on_a_clone_without_tags_are_noticed_once() {
+    let s = setup();
+    let today = s.today();
+    let release = |version: &str| {
+        deferral(Revisit::ReleaseAtLeast {
+            rid: WEFORGE_RID.to_string(),
+            version: version.to_string(),
+        })
+    };
+    let first = s.issue(1);
+    let second = s.issue(2);
+    s.judge(&first, release("1.0.0"));
+    s.judge(&second, release("2.0.0"));
+
+    s.run(today);
+
+    assert_eq!(
+        s.journal(today).notices,
+        [
+            "the works' clone of weforge holds no tags on its target branch, so no release-at-least \
+          deferral on it can come due; fetch its tags into the clone"
+        ]
+    );
+    assert_eq!(s.record(&first).status, RecordStatus::Open);
+    assert_eq!(s.record(&second).status, RecordStatus::Open);
+}

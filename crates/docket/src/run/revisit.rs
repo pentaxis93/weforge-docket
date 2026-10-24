@@ -60,6 +60,23 @@ pub fn met(revisit: &Revisit, r: &Run, today: Date) -> Result<bool> {
     }
 }
 
+/// Whether the works' clone of the served repository `rid` holds no tag
+/// reachable from `rad/<target>`, so that no `release-at-least` condition on
+/// it can hold.
+///
+/// # Errors
+///
+/// Returns the failure to read the clone, or that the loop does not serve
+/// `rid`.
+pub fn untagged(r: &Run, rid: &str) -> Result<bool> {
+    let (clone, target) = served_clone(r, rid)?;
+    let output = git(&clone, &["tag", "--merged", &target])?;
+    if !output.status.success() {
+        return Err(failure(&clone, "tag", &output));
+    }
+    Ok(output.stdout.iter().all(u8::is_ascii_whitespace))
+}
+
 /// Reads a condition in the answering guide's syntax.
 ///
 /// # Errors

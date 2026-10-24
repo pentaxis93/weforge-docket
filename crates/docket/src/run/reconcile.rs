@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use crate::forge::IssueState;
 use crate::ledger::records::{
     Escalation, EscalationStatus, FORMAT_VERSION, Invalidation, Outcome, PriorOutcome,
-    RecordStatus, Stage, Step, TriageRecord, WriteKind,
+    RecordStatus, Revisit, Stage, Step, TriageRecord, WriteKind,
 };
 use crate::tools::bound;
 use time::OffsetDateTime;
@@ -297,7 +297,22 @@ fn reconcile_records(
                     notes.push(due.clone());
                     r.journal.due_deferrals.push(due);
                 }
-                Ok(false) => waiting += 1,
+                Ok(false) => {
+                    waiting += 1;
+                    if let Revisit::ReleaseAtLeast { rid, .. } = revisit
+                        && revisit::untagged(r, rid).unwrap_or(false)
+                    {
+                        let notice = format!(
+                            "the works' clone of {} holds no tags on its target branch, so no \
+                             release-at-least deferral on it can come due; fetch its tags into \
+                             the clone",
+                            r.config.repository_name(rid)
+                        );
+                        if !r.journal.notices.contains(&notice) {
+                            r.journal.notices.push(notice);
+                        }
+                    }
+                }
                 Err(error) => r.journal.unfinished.push(format!(
                     "the revisit condition of {name} {shown}, {condition}, could not be checked: \
                      {error}"

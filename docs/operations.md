@@ -427,7 +427,8 @@ use) and check, in order:
 - `release-at-least` sees the served repositories' tags in the works' clones.
   Confirm with `git -C <work>/repos/<name> tag --merged rad/main`; the
   repository's release tags must appear, or no deferral on a release can come
-  due.
+  due. While a `release-at-least` deferral waits on a clone with no tags on its
+  target branch, each briefing says so once in section 4.
 - The profile check passes: no launch is refused with a worker shell that finds
   another `rad` than the shim.
 - The service environment is the minimal one above. Read the environment line
