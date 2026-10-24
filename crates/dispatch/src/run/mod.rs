@@ -79,7 +79,18 @@ pub fn run(config_path: &Path, date: Option<Date>) -> Result<u8> {
     let (ledger_git, ledger) = LedgerGit::open_or_create(&config, &rad)?;
     let date = date.unwrap_or_else(clock::today_utc);
     let journal = match ledger.journal(date)? {
-        Some(journal) if journal.complete => return Ok(exit_code(&journal)),
+        Some(journal) if journal.complete => {
+            // A rerun of a finished day renders nothing; it only repeats the
+            // network steps, so a briefing that never reached the network
+            // does after the operator reruns the day.
+            return Ok(match brief::deliver(&rad, &ledger_git, &config) {
+                Some(reason) => {
+                    eprintln!("dispatch: {reason}");
+                    NOT_PUBLISHED
+                }
+                None => exit_code(&journal),
+            });
+        }
         Some(journal) => journal,
         None => begin(&config, date),
     };

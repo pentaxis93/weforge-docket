@@ -166,19 +166,69 @@ fn a_rerun_of_a_complete_date_changes_nothing() {
     let today = world.today();
     assert_eq!(world.run(&today).status.code(), Some(0));
     let head = git(&world.ledger(), &["rev-parse", "HEAD"]);
-    let calls = world.rad_calls().len();
+    let journal = journal_file(&world, &today);
+    let briefing_before = briefing(&world, &today);
 
     let output = world.run(&today);
 
     assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
     assert_eq!(git(&world.ledger(), &["rev-parse", "HEAD"]), head);
     assert_eq!(git(&world.ledger(), &["status", "--porcelain"]), "");
-    assert!(
-        !world.rad_calls()[calls..]
+    assert_eq!(journal_file(&world, &today), journal);
+    assert_eq!(briefing(&world, &today), briefing_before);
+}
+
+#[test]
+fn a_rerun_of_a_complete_date_publishes_what_the_first_run_could_not() {
+    let world = World::new();
+    let today = world.today();
+    let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted");
+    let config = world.config_with(|table| {
+        table["harnesses"]["rad_bin"] = scripted.to_str().expect("a UTF-8 path").into();
+    });
+    let run = |prelude: &str| {
+        world
+            .dispatch()
+            .env("DISPATCH_TEST_RAD", world.bin.join("rad"))
+            .env("DISPATCH_TEST_PRELUDE", prelude)
+            .args(["run", "--config"])
+            .arg(&config)
+            .args(["--date", &today])
+            .output()
+            .expect("dispatch runs")
+    };
+    let announces = |rid: &str| {
+        world
+            .rad_calls()
             .iter()
-            .any(|call| call.first().is_some_and(|word| word == "sync")),
-        "a complete date syncs nothing"
+            .filter(|call| **call == ["sync", "--announce", rid])
+            .count()
+    };
+
+    let failed = run(&format!(
+        "[ \"$1\" = sync ] && [ \"$2\" = --announce ] && [ \"$3\" = {} ] && {{ echo 'no seed reachable'; exit 1; }}",
+        world.weforge_rid()
+    ));
+    assert_eq!(failed.status.code(), Some(3), "{}", text(&failed.stderr));
+    assert_eq!(announces(world.weforge_rid()), 0);
+    let head = git(&world.ledger(), &["rev-parse", "HEAD"]);
+
+    let still_failing = run(&format!(
+        "[ \"$1\" = sync ] && [ \"$2\" = --announce ] && [ \"$3\" = {} ] && {{ echo 'no seed reachable'; exit 1; }}",
+        world.weforge_rid()
+    ));
+    assert_eq!(still_failing.status.code(), Some(3));
+    assert!(text(&still_failing.stderr).contains("no seed reachable"));
+
+    let restored = run("");
+    assert_eq!(
+        restored.status.code(),
+        Some(0),
+        "{}",
+        text(&restored.stderr)
     );
+    assert_eq!(announces(world.weforge_rid()), 1);
+    assert_eq!(git(&world.ledger(), &["rev-parse", "HEAD"]), head);
 }
 
 #[test]

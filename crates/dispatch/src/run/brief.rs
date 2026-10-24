@@ -2,7 +2,10 @@
 //! the ledger, committed, pushed and announced.
 
 use super::Run;
+use crate::config::Config;
 use crate::error::{Error, Result};
+use crate::forge::Rad;
+use crate::ledger::git::LedgerGit;
 use crate::ledger::git::Published;
 use crate::ledger::records::{DATE_FORMAT, Escalation, EscalationStatus, RunJournal, Stage};
 use std::fmt::Write;
@@ -24,7 +27,7 @@ pub fn run(r: &mut Run) -> Result<Option<String>> {
     r.ledger.write_index(&index(r)?)?;
     r.journal.complete = true;
     r.finish_stage(Stage::Brief, vec!["rendered the briefing".to_string()])?;
-    Ok(deliver(r))
+    Ok(deliver(&r.rad, &r.ledger_git, &r.config))
 }
 
 /// The briefing: a header line and the six sections in their fixed order.
@@ -119,17 +122,19 @@ fn day(date: Date) -> String {
         .expect("a date formats as year-month-day")
 }
 
-/// Brings the network's answers in, publishes the ledger and announces it and
-/// every served repository. Returns why any step failed.
-fn deliver(r: &Run) -> Option<String> {
-    let rid = match r.ledger_git.rid() {
+/// The Brief stage's network steps: brings the network's answers in,
+/// publishes the ledger and announces it and every served repository. Returns
+/// why a step failed, when one did. A rerun of a finished day repeats these.
+#[must_use]
+pub fn deliver(rad: &Rad, ledger_git: &LedgerGit, config: &Config) -> Option<String> {
+    let rid = match ledger_git.rid() {
         Ok(rid) => rid,
         Err(error) => return Some(format!("cannot name the ledger: {error}")),
     };
-    if let Err(error) = r.rad.sync_fetch(&rid) {
+    if let Err(error) = rad.sync_fetch(&rid) {
         return Some(format!("cannot fetch the ledger {rid}: {error}"));
     }
-    match r.ledger_git.publish() {
+    match ledger_git.publish() {
         Ok(Published::Pushed { .. }) => {}
         Ok(Published::Conflict { paths }) => {
             return Some(format!(
@@ -139,12 +144,11 @@ fn deliver(r: &Run) -> Option<String> {
         }
         Err(error) => return Some(format!("cannot push the ledger {rid}: {error}")),
     }
-    let served = r.config.repositories.iter().map(|repo| repo.rid.as_str());
+    let served = config.repositories.iter().map(|repo| repo.rid.as_str());
     let failures: Vec<String> = std::iter::once(rid.as_str())
         .chain(served)
         .filter_map(|rid| {
-            r.rad
-                .sync_announce(rid)
+            rad.sync_announce(rid)
                 .err()
                 .map(|error| format!("cannot announce {rid}: {error}"))
         })
