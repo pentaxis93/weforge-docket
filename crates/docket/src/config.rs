@@ -415,14 +415,11 @@ mod tests {
         let e = refusal(&with("rad:zyT4ocmuv2yx1aT2B9CQVwtVoFzr", "zyT4"));
         assert!(e.contains("repository weforge: rid must start with rad:"));
         let e = refusal(&with(
-            "name = \"weforge-docket-ledger\"",
+            "name = \"docket-ledger\"",
             "name = \"l\"\nrid = \"zL\"",
         ));
         assert!(e.contains("ledger.rid must start with rad:"));
-        let ok = with(
-            "name = \"weforge-docket-ledger\"",
-            "name = \"l\"\nrid = \"rad:zL\"",
-        );
+        let ok = with("name = \"docket-ledger\"", "name = \"l\"\nrid = \"rad:zL\"");
         assert_eq!(parse(&ok).unwrap().ledger.rid.as_deref(), Some("rad:zL"));
     }
 

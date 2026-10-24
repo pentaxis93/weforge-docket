@@ -571,7 +571,7 @@ What the binary owns, and only that:
 **Models.** The works names no model anywhere in its code or its role
 definitions. It follows WeForge Method's ADR 0007, capability tiers separate
 work from models: a `format_version`'d capability catalog, `agent-types.toml`
-in the works repository, names tiers in the loop's own vocabulary and binds
+in the root repository, names tiers in the loop's own vocabulary and binds
 each to a harness, a model and an effort; roles name tiers. A model change
 edits only the catalog. An unknown tier or a missing catalog is reported,
 never substituted. The loop keeps its own catalog rather than borrowing
@@ -599,11 +599,12 @@ Taken from Gazette as they are: `crates/agent-launch`, the MCP protocol loop
 and the schema generation from Rust types. Everything else is written for
 this loop, deliberately without generalising.
 
-**Repositories.** `<name>-works` holds the binary and its configuration
-examples; `<name>-ledger` is created by the works on first run. Skills the
-workers need come from the weforge plugin and from a `skills/` directory in
-the works repository compiled into the binary, as Gazette does; a separate
-craft repository waits until there is a reason.
+**Repositories.** Two, named after the loop. The root, `docket`, holds the
+works: the binary and its configuration examples. It is the root because the
+other serves it: `docket-ledger`, created by the works on first run, is the
+loop's memory, its channel to the operator and its audit trail. Skills the workers need come from the weforge plugin and from a
+`skills/` directory in the root repository compiled into the binary, as Gazette
+does; a separate craft repository waits until there is a reason.
 
 **Where it runs.** Beside Gazette, as a container of the same kind, on the
 host the operator names.

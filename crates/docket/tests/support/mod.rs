@@ -251,7 +251,7 @@ ssh_auth_sock = "{socket}"
 path = "{work}"
 
 [ledger]
-name = "weforge-docket-ledger"
+name = "docket-ledger"
 operator_did = "{OPERATOR_DID}"
 
 [run]

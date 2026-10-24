@@ -17,7 +17,7 @@ path = "/var/lib/docket/work"
 
 # Leave out `rid` and the works creates the ledger on its first run.
 [ledger]
-name = "weforge-docket-ledger"
+name = "docket-ledger"
 operator_did = "did:key:z6Mkj8Xj5E73628Jhxv2JgTkhWqPod7LNqZsiw9JP5kC6JBD"
 
 [run]

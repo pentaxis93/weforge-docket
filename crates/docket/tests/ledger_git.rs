@@ -116,7 +116,7 @@ fn a_first_run_creates_the_ledger_with_two_delegates() {
     assert_eq!(ledger.root(), world.ledger());
     let rid = git.rid().unwrap();
     let repository = world.forge.repository(&rid).unwrap();
-    assert_eq!(repository.name, "weforge-docket-ledger");
+    assert_eq!(repository.name, "docket-ledger");
     assert_eq!(repository.default_branch, "main");
     assert_eq!(repository.delegates, [DID, OPERATOR_DID]);
 
@@ -482,6 +482,6 @@ fn the_readme_tells_a_reader_how_to_read_answer_and_correct() {
     assert!(readme.contains("`corrections/<date>-<n>.md`"));
     assert!(readme.contains("what the criterion for a routine call should have caught"));
     let unknown = readme_text("docket", "");
-    assert!(unknown.contains("`weforge-docket-works`"));
+    assert!(unknown.contains("the repository `docket`"));
     assert!(!unknown.contains("()"));
 }

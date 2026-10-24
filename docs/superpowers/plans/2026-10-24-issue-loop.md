@@ -4,19 +4,19 @@
 
 **Goal:** Build `docket`, the works of the issue loop: a Rust binary that runs the nightly fixed cycle over `weforge`'s open issues, keeps its ledger in a Radicle repository, confines its workers to opening, revising and reviewing patches, merges accepted routine changes itself, and renders the morning briefing.
 
-**Architecture:** One binary in a new repository, `weforge-docket-works`, with three crates: `agent-launch` copied verbatim from weforge-gazette, `docket` (the works) and `docket-fakes` (a multi-call fake `rad`, `claude` and `codex` over a file-based fake forge). The works owns the clock and lock, the ledger store and its Git, the stdio MCP tool server that is a worker's only route to an issue or the ledger, static routing, the merge, and the briefing renderer. Judgment lives in prompts compiled in from `skills/` and in the weforge plugin's skills the workers follow. Everything is synchronous and blocking, as Gazette is.
+**Architecture:** One binary in a new repository, `docket`, with three crates: `agent-launch` copied verbatim from weforge-gazette, `docket` (the works) and `docket-fakes` (a multi-call fake `rad`, `claude` and `codex` over a file-based fake forge). The works owns the clock and lock, the ledger store and its Git, the stdio MCP tool server that is a worker's only route to an issue or the ledger, static routing, the merge, and the briefing renderer. Judgment lives in prompts compiled in from `skills/` and in the weforge plugin's skills the workers follow. Everything is synchronous and blocking, as Gazette is.
 
 **Tech Stack:** Rust 1.98.0 (edition 2024), serde, serde_json (`preserve_order`), schemars 1, serde_path_to_error, toml 1, clap 4.5, thiserror 2, time 0.3, signal-hook, libc, tempfile (dev). Radicle 1.10.3 CLI, Git 2.55, Claude Code and Codex CLIs as the harnesses.
 
 **Spec:** `docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md` (in `weforge`; Task 1 copies it and this plan into the new repository under the same paths, so both travel with the code).
 
-**Scope of this plan.** The works repository, its tests against fakes, its operations guide and its registration on WeForge. Deployment is a second plan in `weforge-infra`, in the shape of the Gazette guest plan (`weforge-infra/docs/superpowers/plans/2026-10-21-gazette-guest.md`): a `docket` guest with its own Radicle key and node, `docket-run.timer`, the harness logins, and the identity revisions that make the loop's key a delegate on `weforge`. Those are operator acts on another repository and are out of this plan.
+**Scope of this plan.** The `docket` repository, its tests against fakes, its operations guide and its registration on WeForge. Deployment is a second plan in `weforge-infra`, in the shape of the Gazette guest plan (`weforge-infra/docs/superpowers/plans/2026-10-21-gazette-guest.md`): a `docket` guest with its own Radicle key and node, `docket-run.timer`, the harness logins, and the identity revisions that make the loop's key a delegate on `weforge`. Those are operator acts on another repository and are out of this plan.
 
 ## Global Constraints
 
 Settled from the spec; every task's requirements include these.
 
-- **Name:** `docket`. Key alias `docket`; repositories `weforge-docket-works` (this one) and `weforge-docket-ledger` (created by the works on first run); MCP server name `docket`; Git author `Docket <docket@weforge.build>`; binary `docket`. (Open choice 1, default taken: a functional name, the docket of issues the loop follows; WeForge repositories carry the `weforge-` prefix, as `weforge-gazette` does.)
+- **Name:** `docket`. Key alias `docket`; repositories `docket` (this one, the root) and `docket-ledger` (created by the works on first run); MCP server name `docket`; Git author `Docket <docket@weforge.build>`; binary `docket`. (Open choice 1, default taken: a functional name, the docket of issues the loop follows; the root repository takes the loop's bare name and is the part the others serve, as `gazette` is for `gazette-works` and `gazette-craft`; the ledger serves the works.)
 - **Toolchain:** `rust-toolchain.toml` channel `1.98.0`, components rustfmt and clippy, profile minimal. `[workspace.package]` edition `"2024"`, `rust-version = "1.98.0"`, license MIT. `[workspace.lints.rust] unsafe_code = "deny"` (agent-launch's `sys.rs` keeps its `#![allow(unsafe_code)]`). `[workspace.lints.clippy] pedantic = { level = "warn", priority = -1 }`, `unwrap_used = "deny"`.
 - **Checks** from the repository root: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. Build with `CARGO_BUILD_JOBS=2` and a target directory outside the worktree (see the memory on the worktree quota).
 - **No model names outside `agent-types.toml`.** Roles name tiers; the catalog binds tiers; code names neither a model nor a tier.
@@ -42,10 +42,10 @@ Input classes the spec implies but its text does not pin, most likely first. Eac
 
 ---
 
-### Task 1: The works repository and the copied launcher
+### Task 1: The repository and the copied launcher
 
 **Files:**
-- Create: `/var/home/core/src/weforge-docket-works/` with `Cargo.toml`, `rust-toolchain.toml`, `LICENSE` (MIT, copied from `weforge`), `README.md`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.gitignore` (`/target`), `.weforge/method.toml` (`methodology = "superpowers"`, as weforge-gazette has), `docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md` (copy), `docs/superpowers/plans/2026-10-24-issue-loop.md` (copy of this file)
+- Create: `/var/home/core/src/weforge-docket/` with `Cargo.toml`, `rust-toolchain.toml`, `LICENSE` (MIT, copied from `weforge`), `README.md`, `AGENTS.md`, `CLAUDE.md` (`@AGENTS.md`), `.gitignore` (`/target`), `.weforge/method.toml` (`methodology = "superpowers"`, as weforge-gazette has), `docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md` (copy), `docs/superpowers/plans/2026-10-24-issue-loop.md` (copy of this file)
 - Create: `crates/agent-launch/` copied from `/var/home/core/src/weforge-gazette/crates/agent-launch/` unchanged
 - Create: `crates/docket/Cargo.toml`, `crates/docket/build.rs`, `crates/docket/src/main.rs`, `crates/docket/src/lib.rs`, `crates/docket/src/cli.rs`, `crates/docket/src/error.rs`, `crates/docket/src/json.rs`
 - Test: `crates/docket/tests/cli.rs`
@@ -57,7 +57,7 @@ Input classes the spec implies but its text does not pin, most likely first. Eac
 - [ ] **Step 1: Create the repository and copy the launcher**
 
 ```bash
-mkdir -p /var/home/core/src/weforge-docket-works && cd /var/home/core/src/weforge-docket-works && git init -b main
+mkdir -p /var/home/core/src/weforge-docket && cd /var/home/core/src/weforge-docket && git init -b main
 cp -r /var/home/core/src/weforge-gazette/crates/agent-launch crates/
 cp /var/home/core/src/weforge/LICENSE LICENSE
 mkdir -p docs/superpowers/specs docs/superpowers/plans
@@ -701,12 +701,12 @@ pub enum Published { Pushed { head: String }, Conflict { paths: Vec<String> } }
 pub fn readme_text(loop_name: &str, works_rid: &str) -> String;
 ```
 
-  Creation: `git init -b main <work>/ledger`, write `README.md` (how to read the briefing, how to answer an escalation, how to record a correction: the formats Task 11 and the spec's question 6 fix), `index.md` placeholder, an initial signed commit `Found the docket ledger`, `rad.init_repository` for `weforge-docket-ledger`, then `rad.add_delegate(rid, config.ledger.operator_did)`. Every git command runs with `-c gpg.format=ssh -c user.signingkey=key::<signing_key> -c user.name=Docket -c user.email=docket@weforge.build -c maintenance.auto=false -c gc.auto=0`, `RAD_HOME`, and `SSH_AUTH_SOCK` when set. `publish`: `git fetch rad main`; if `rad/main` is not an ancestor of `HEAD`, `git rebase rad/main`; on conflict `git rebase --abort` and return `Conflict` with `git diff --name-only --diff-filter=U` taken before the abort; then `git push -o no-sync rad main:main`, read back `git ls-remote rad refs/heads/main` equals `HEAD`.
+  Creation: `git init -b main <work>/ledger`, write `README.md` (how to read the briefing, how to answer an escalation, how to record a correction: the formats Task 11 and the spec's question 6 fix), `index.md` placeholder, an initial signed commit `Found the docket ledger`, `rad.init_repository` for `docket-ledger`, then `rad.add_delegate(rid, config.ledger.operator_did)`. Every git command runs with `-c gpg.format=ssh -c user.signingkey=key::<signing_key> -c user.name=Docket -c user.email=docket@weforge.build -c maintenance.auto=false -c gc.auto=0`, `RAD_HOME`, and `SSH_AUTH_SOCK` when set. `publish`: `git fetch rad main`; if `rad/main` is not an ancestor of `HEAD`, `git rebase rad/main`; on conflict `git rebase --abort` and return `Conflict` with `git diff --name-only --diff-filter=U` taken before the abort; then `git push -o no-sync rad main:main`, read back `git ls-remote rad refs/heads/main` equals `HEAD`.
 
 - [ ] **Step 1: Write the failing tests**
 
 ```rust
-fn a_first_run_creates_the_ledger_with_two_delegates()        // World: open_or_create; forge repo exists with name weforge-docket-ledger; delegates = [docket, operator]
+fn a_first_run_creates_the_ledger_with_two_delegates()        // World: open_or_create; forge repo exists with name docket-ledger; delegates = [docket, operator]
 fn commits_are_signed_by_the_loops_key()                       // git verify-commit with an allowed-signers file naming docket@weforge.build
 fn publish_rebases_onto_an_operator_commit_and_pushes_both()   // operator clone adds escalations/esc-x/answer-1.md and pushes; works commits index.md; publish → Pushed; remote log has both
 fn a_conflicting_answer_file_stops_publication_without_force() // both sides edit the same path → Conflict naming it; remote head unchanged
@@ -1024,14 +1024,14 @@ git add -A && git commit -m "Describe how docket is run, answered and corrected"
 
 ---
 
-### Task 16: Register the works repository on WeForge
+### Task 16: Register the repository on WeForge
 
 **Files:** none in the tree.
 
 - [ ] **Step 1: Register** from the repository root, as the host's key (babbie), following the existing command grammar:
 
 ```bash
-weforge init --name weforge-docket-works --description "The works of the issue loop: the clock, ledger, tool server and merge of docket"
+weforge init --name docket --description "WeForge's nightly issue loop: it follows each open issue to an outcome and briefs the operator each morning"
 ```
 
 Expected: a public Radicle repository seeded by this node and by WeForge; the report names the RID.

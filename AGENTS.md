@@ -1,9 +1,9 @@
 # Project instructions
 
-This repository is the works of WeForge's nightly issue loop: the `docket`
-binary, which triages `weforge`'s open issues, launches workers to implement
-the routine ones as patches, keeps its ledger in a Radicle repository and
-renders the morning briefing. The
+This repository is `docket`, the root of WeForge's nightly issue loop. It holds
+the works: the `docket` binary, which triages `weforge`'s open issues, launches
+workers to implement the routine ones as patches, keeps its ledger in the
+Radicle repository `docket-ledger` and renders the morning briefing. The
 [design](docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
 governs what it does. [docs/operations.md](docs/operations.md) covers running
 the works: deploying it, reading its briefing, answering its escalations.

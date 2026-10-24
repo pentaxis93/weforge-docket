@@ -1,4 +1,4 @@
-# weforge-docket-works
+# docket
 
 Radicle repository `rad:z4De6Hp2tRvKbzFq85uyybQucNnii`.
 
@@ -11,12 +11,13 @@ in the path. Every other issue is clarified, routed to the repository that owns
 it, deferred until a stated condition holds, or escalated to the operator.
 
 The operator reads one morning briefing, a Markdown page in the loop's public
-ledger repository, listing what merged, what needs an answer and what could not
-be finished. The operator answers an escalation by committing a short file to
-the ledger, and records a wrong routine call the same way, so the loop reads it
-the next night. Static routing on the patch's paths, a sample of completions
-listed for audit and a write bound inside the only tool that can touch an issue
-keep the loop's mistakes few, visible and reversible by one patch.
+ledger repository, `docket-ledger`, listing what merged, what needs an answer
+and what could not be finished. The operator answers an escalation by committing
+a short file to the ledger, and records a wrong routine call the same way, so
+the loop reads it the next night. Static routing on the patch's paths, a sample
+of completions listed for audit and a write bound inside the only tool that can
+touch an issue keep the loop's mistakes few, visible and reversible by one
+patch.
 
 `docket` is a Rust binary with four commands: `run` (the night's cycle),
 `brief` (print a day's briefing), `inspect` (print the ledger's state) and the

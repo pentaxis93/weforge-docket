@@ -4,13 +4,14 @@
 use super::store::ANSWER_GUIDE;
 
 /// The README of the ledger of the loop `loop_name`. `works_rid` is the RID of
-/// the repository holding the loop's works, or empty when it is not known.
+/// the repository holding the loop's works, which bears the loop's name, or
+/// empty when it is not known.
 #[must_use]
 pub fn readme_text(loop_name: &str, works_rid: &str) -> String {
     let works = if works_rid.is_empty() {
-        "the repository `weforge-docket-works`".to_string()
+        format!("the repository `{loop_name}`")
     } else {
-        format!("the repository `weforge-docket-works` (`{works_rid}`)")
+        format!("the repository `{loop_name}` (`{works_rid}`)")
     };
     format!(
         "\
