@@ -342,6 +342,33 @@ fn fast_forward_brings_an_operator_commit_in_and_leaves_other_histories_alone() 
 }
 
 #[test]
+fn publish_pushes_nothing_when_the_remote_already_holds_the_head() {
+    let world = World::new();
+    let (git_of_ledger, ledger, _) = founded(&world);
+    ledger
+        .write_index("# The dispatch ledger\n\nOne run.\n")
+        .unwrap();
+    let sha = git_of_ledger
+        .commit_all("Record the night")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        git_of_ledger.publish().unwrap(),
+        Published::Pushed { head: sha.clone() }
+    );
+
+    // A push now would fail; publication must not attempt one.
+    git(
+        &world.ledger(),
+        &["config", "remote.rad.pushurl", "/nonexistent/ledger.git"],
+    );
+    assert_eq!(
+        git_of_ledger.publish().unwrap(),
+        Published::Pushed { head: sha }
+    );
+}
+
+#[test]
 fn publish_rebases_onto_an_operator_commit_and_pushes_both() {
     let world = World::new();
     let (git_of_ledger, ledger, rad) = founded(&world);

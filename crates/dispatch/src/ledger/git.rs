@@ -180,8 +180,13 @@ impl LedgerGit {
             }
         }
         let head = self.run(&["rev-parse", "HEAD"])?;
-        let target = format!("{BRANCH}:{BRANCH}");
-        self.run(&["push", "--quiet", "-o", "no-sync", REMOTE, &target])?;
+        // A push with nothing to update is skipped: Git sends the push options
+        // after the commands, and a server with no command to run can exit
+        // before they arrive, which kills the push with SIGPIPE.
+        if self.run(&["rev-parse", &upstream])? != head {
+            let target = format!("{BRANCH}:{BRANCH}");
+            self.run(&["push", "--quiet", "-o", "no-sync", REMOTE, &target])?;
+        }
         let remote = self.run(&["ls-remote", REMOTE, &format!("refs/heads/{BRANCH}")])?;
         if remote.split_whitespace().next() != Some(head.as_str()) {
             return Err(Error::new(format!(
