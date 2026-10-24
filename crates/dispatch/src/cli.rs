@@ -1,9 +1,12 @@
 //! The `dispatch` commands.
 
 use crate::error::{Error, Result};
+use crate::ledger::records::DATE_FORMAT;
+use crate::run;
 use crate::tools;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
+use time::Date;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -57,8 +60,20 @@ pub fn run(cli: &Cli) -> Result<u8> {
             tools::Server::open(session)?.serve_stdio()?;
             Ok(0)
         }
-        Command::Run { .. } | Command::Brief { .. } | Command::Inspect { .. } => {
-            Err(Error::new("not yet"))
+        Command::Run { config, date } => {
+            let date = date
+                .as_deref()
+                .map(|text| {
+                    Date::parse(text, DATE_FORMAT)
+                        .map_err(|error| Error::new(format!("--date {text}: {error}")))
+                })
+                .transpose()?;
+            run::run(config, date)
         }
+        Command::Inspect { config } => {
+            run::inspect(config)?;
+            Ok(0)
+        }
+        Command::Brief { .. } => Err(Error::new("not yet")),
     }
 }

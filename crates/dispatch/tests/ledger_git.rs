@@ -308,6 +308,40 @@ fn publish_pushes_commits_when_the_remote_has_not_moved() {
 }
 
 #[test]
+fn fast_forward_brings_an_operator_commit_in_and_leaves_other_histories_alone() {
+    let world = World::new();
+    let (git_of_ledger, ledger, rad) = founded(&world);
+    let rid = git_of_ledger.rid().unwrap();
+    git_of_ledger.fetch().unwrap();
+    assert!(
+        !git_of_ledger.fast_forward().unwrap(),
+        "nothing to bring in"
+    );
+
+    operator_pushes(&world, &rad, &rid, &[(ANSWER, "decision: close\n")]);
+    git_of_ledger.fetch().unwrap();
+    assert!(git_of_ledger.fast_forward().unwrap());
+    assert!(world.ledger().join(ANSWER).is_file());
+    assert_eq!(git_head(&world), remote_head(&world, &rid));
+
+    ledger
+        .write_index("# The dispatch ledger\n\nAhead.\n")
+        .unwrap();
+    let ahead = git_of_ledger.commit_all("Record the night").unwrap();
+    git_of_ledger.fetch().unwrap();
+    assert!(!git_of_ledger.fast_forward().unwrap(), "ahead stays ahead");
+    assert_eq!(Some(git_head(&world)), ahead);
+
+    operator_pushes(&world, &rad, &rid, &[("notes.md", "a note\n")]);
+    git_of_ledger.fetch().unwrap();
+    assert!(
+        !git_of_ledger.fast_forward().unwrap(),
+        "diverged is left to publish"
+    );
+    assert_eq!(Some(git_head(&world)), ahead);
+}
+
+#[test]
 fn publish_rebases_onto_an_operator_commit_and_pushes_both() {
     let world = World::new();
     let (git_of_ledger, ledger, rad) = founded(&world);

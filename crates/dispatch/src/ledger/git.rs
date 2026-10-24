@@ -143,6 +143,23 @@ impl LedgerGit {
         self.run(&["fetch", "--quiet", REMOTE, BRANCH]).map(drop)
     }
 
+    /// Moves the checkout's `main` forward to the remote's when the remote
+    /// has commits the checkout lacks and the checkout has none the remote
+    /// lacks. Returns whether it moved. Diverged histories are left for
+    /// `publish`, which rebases.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure of Git.
+    pub fn fast_forward(&self) -> Result<bool> {
+        let upstream = format!("{REMOTE}/{BRANCH}");
+        if self.is_ancestor(&upstream)? || !self.is_ancestor_of("HEAD", &upstream)? {
+            return Ok(false);
+        }
+        self.run(&["merge", "--quiet", "--ff-only", &upstream])
+            .map(|_| true)
+    }
+
     /// Puts the checkout's `main` on the remote's: fetches, rebases the local
     /// commits onto the remote's when it has moved, and pushes without force.
     /// Local commits that conflict with the remote's stop the publication and
@@ -177,7 +194,12 @@ impl LedgerGit {
 
     /// Whether `commit` is `HEAD` or one of its ancestors.
     fn is_ancestor(&self, commit: &str) -> Result<bool> {
-        let args = ["merge-base", "--is-ancestor", commit, "HEAD"];
+        self.is_ancestor_of(commit, "HEAD")
+    }
+
+    /// Whether `commit` is `descendant` or one of its ancestors.
+    fn is_ancestor_of(&self, commit: &str, descendant: &str) -> Result<bool> {
+        let args = ["merge-base", "--is-ancestor", commit, descendant];
         let checked = self.output(&args)?;
         match checked.status.code() {
             Some(0) => Ok(true),

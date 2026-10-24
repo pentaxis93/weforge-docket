@@ -111,6 +111,16 @@ impl Rad {
         self.words(["sync", "--fetch", rid]).map(drop)
     }
 
+    /// Announces the repository's refs to the network, so the seed takes
+    /// what the works wrote without announcing.
+    ///
+    /// # Errors
+    ///
+    /// Returns the failure of `rad sync`.
+    pub fn sync_announce(&self, rid: &str) -> Result<()> {
+        self.words(["sync", "--announce", rid]).map(drop)
+    }
+
     /// Clones the repository into `into`.
     ///
     /// # Errors
