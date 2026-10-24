@@ -241,6 +241,7 @@ impl Bench {
             issue: Some("1111111111111111111111111111111111111111".to_string()),
             guards: self.guards.clone(),
             ssh_auth_sock: Some(self.world.agent.socket.clone()),
+            deadline: time::OffsetDateTime::now_utc() + time::Duration::days(1),
         }
     }
 
@@ -529,14 +530,14 @@ fn the_hook_allows_pushes_to_refs_patches_and_patch_heads() {
 }
 
 #[test]
-fn a_served_model_that_differs_fails_the_launch_without_relaunch() {
+fn a_served_model_that_differs_unsettles_the_launch_without_relaunch() {
     let bench = Bench::new();
     bench
         .world
         .plan(json!({"triage": [[{"served_model": "some-other-model"}]]}));
     let launch = bench.launch(Harness::Claude, Duration::from_secs(60));
     let (finished, records) = run(&launch);
-    let Finished::Failed { reason } = finished else {
+    let Finished::Unsettled { reason } = finished else {
         panic!("{finished:?}");
     };
     assert_eq!(
@@ -559,14 +560,14 @@ fn a_served_model_that_differs_fails_the_launch_without_relaunch() {
 }
 
 #[test]
-fn a_crashing_worker_is_relaunched_once_then_fails() {
+fn a_worker_crashing_before_its_tool_server_started_is_relaunched_once_then_unsettled() {
     let bench = Bench::new();
     bench
         .world
         .plan(json!({"triage": [[{"exit": 7}], [{"exit": 7}]]}));
     let launch = bench.launch(Harness::Claude, Duration::from_secs(60));
     let (finished, records) = run(&launch);
-    let Finished::Failed { reason } = finished else {
+    let Finished::Unsettled { reason } = finished else {
         panic!("{finished:?}");
     };
     assert_eq!(
@@ -589,7 +590,7 @@ fn a_crashing_worker_is_relaunched_once_then_fails() {
 }
 
 #[test]
-fn a_profile_that_puts_another_rad_before_the_shim_refuses_the_launch() {
+fn a_profile_that_puts_another_rad_before_the_shim_unsettles_the_launch() {
     let bench = Bench::new();
     bench.world.plan(json!({"triage": [[]]}));
     let other = bench.world.root().join("profile-bin");
@@ -607,7 +608,7 @@ fn a_profile_that_puts_another_rad_before_the_shim_refuses_the_launch() {
     let (finished, records) = run(&launch);
     assert_eq!(
         finished,
-        Finished::Failed {
+        Finished::Unsettled {
             reason: format!(
                 "the worker's interactive shell ({} -ic) finds rad at {}, not the shim at {}; install the real rad outside every directory a shell profile adds to PATH and point harnesses.rad_bin at it",
                 bash().display(),
@@ -620,10 +621,30 @@ fn a_profile_that_puts_another_rad_before_the_shim_refuses_the_launch() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].served_model, ServedModel::Unconfirmed);
     assert_eq!(records[0].attempt_dir, bench.session.join("attempt-1"));
-    let Finished::Failed { reason } = finished else {
+    let Finished::Unsettled { reason } = finished else {
         unreachable!()
     };
     assert_eq!(records[0].outcome, reason);
+}
+
+#[test]
+fn a_crash_past_the_deadline_is_not_relaunched() {
+    let bench = Bench::new();
+    bench
+        .world
+        .plan(json!({"triage": [[{"exit": 7}], [{"exit": 7}]]}));
+    let mut launch = bench.launch(Harness::Claude, Duration::from_secs(60));
+    launch.deadline = time::OffsetDateTime::now_utc();
+    let (finished, records) = run(&launch);
+    assert_eq!(
+        finished,
+        Finished::Unsettled {
+            reason: "the worker exited with status 7; the deadline passed before its relaunch"
+                .to_string()
+        }
+    );
+    assert_eq!(bench.journal("journal.jsonl").len(), 1);
+    assert_eq!(records.len(), 1);
 }
 
 #[test]

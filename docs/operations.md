@@ -69,12 +69,19 @@ as `-lc` and `-ic` with `command -v rad` and refuses the launch unless both
 name the shim. Install the real `rad` somewhere no profile and no default
 `PATH` reaches, such as `/opt/radicle/bin/rad`, and point `harnesses.rad_bin`
 at it; a `/usr/local/bin/rad` fails the check on most hosts. A refused launch
-fails with a reason naming the shell and the `rad` it found. What follows
-depends on the launch. Triage is the first launch each night, so a
-misconfigured profile shows there first: a refused triage launch is listed
-under unfinished work in the briefing's section 4, and its issues stay
-untriaged until the profile is fixed. A refused implementation or ship launch
-escalates the issue it was for, naming the reason.
+comes to no result, with a reason naming the shell and the `rad` it found.
+Triage is the first launch each night, so a misconfigured profile shows there
+first: a refused triage launch is listed under unfinished work in the
+briefing's section 4, and its issues stay untriaged until the profile is fixed.
+A refused implementation or ship launch leaves its issue at the step it had
+reached and is listed in section 4 with the issue, each night until the profile
+is fixed; nothing is escalated for it. The same holds for the other faults of
+the works' environment: a harness that served another model than the tier asks
+for, and one that crashed twice before it started its tool server, as a harness
+whose login has lapsed does. A worker's own `failed` or `not_routine` result,
+and a worker that crashed twice after its tool server started, escalate the
+issue as before. A crashed worker is relaunched once, but never after the soft
+deadline.
 
 **The service gives the works a minimal environment.** The launcher passes the
 works' whole environment to each worker, with only `PATH` replaced, so every
@@ -393,9 +400,11 @@ use) and check, in order:
 
 - The Claude harness reports the served model exactly as `claude-opus-5-5`, the
   name `agent-types.toml` binds. A launch whose served model differs from the
-  requested one fails, so a different spelling shows up as failed launches,
-  and the journal's launch records name the model that was served. Codex names
-  none, so the ship launches are recorded as unconfirmed.
+  requested one comes to no result, so a different spelling shows up in
+  section 4 as launches that came to nothing, and the journal's launch records
+  name the model that was served. A Claude launch that names no model at all is
+  listed in section 4 as unconfirmed, without counting as unfinished. Codex
+  names none, so the ship launches are recorded as unconfirmed and not listed.
 - Pushes and fast-forwards go through `git-remote-rad`. The tests use a plain
   bare remote; a patch opened, a fast-forward of `main` and the ledger's push
   must all complete against a real node.

@@ -15,7 +15,7 @@ use docket::ledger::records::{
 use docket::run::answers::{self, Decision};
 use docket::run::revisit;
 use docket::tools::{self as tools, args::ResolveIssue};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -44,6 +44,14 @@ fn setup() -> Setup {
 
 fn day(date: Date) -> String {
     date.format(DATE_FORMAT).expect("a date formats")
+}
+
+/// The implementation launches of a routine record the Execute stage carries
+/// on, which these tests do not follow: the worker reaches its tool server
+/// and crashes, twice, and the issue is escalated.
+fn crashing_implementer() -> Value {
+    let crash = json!([{"call": "file_triage", "arguments": {}}, {"exit": 1}]);
+    json!([crash, crash])
 }
 
 impl Setup {
@@ -205,7 +213,8 @@ impl Setup {
     /// the issues Reconcile returned to triage stay as it left them. The run
     /// must leave nothing unfinished but those issues' triage.
     fn run_leaving_untriaged(&self, date: Date) -> Output {
-        self.world.plan(json!({"triage": [[], []]}));
+        self.world
+            .plan(json!({"triage": [[], []], "implement": crashing_implementer()}));
         let output = self.world.run(&day(date));
         let unfinished = self.journal(date).unfinished;
         assert_eq!(
@@ -475,6 +484,7 @@ fn an_answer_with_an_unknown_decision_word_is_unreadable_and_names_it() {
         "answer-2.md",
         "decision: routine\n\nThe guide documents the flag.\n",
     );
+    s.world.plan(json!({"implement": crashing_implementer()}));
     s.run(today + Duration::days(1));
     assert!(matches!(
         s.escalation("esc-20261020-1").status,
@@ -497,6 +507,7 @@ fn a_routine_answer_makes_the_issue_routine_and_marks_the_escalation_answered() 
         "decision: routine\n\nThe guide documents the flag.\n",
     );
     s.answer("esc-20261020-1", "answer-c.md", "decision: close\n\nNo.\n");
+    s.world.plan(json!({"implement": crashing_implementer()}));
     let today = s.today();
 
     s.run(today);
@@ -570,6 +581,7 @@ fn an_answer_to_an_answered_escalation_is_ignored() {
         "answer-2.md",
         "decision: close\n\nOn second thought, no.\n",
     );
+    s.world.plan(json!({"implement": crashing_implementer()}));
 
     let today = s.today();
     s.run(today);

@@ -15,13 +15,16 @@ pub mod revisit;
 pub mod sync;
 pub mod triage;
 
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, Harness};
 use crate::config::{self, Config};
 use crate::error::{Context, Error, Result};
 use crate::forge::Rad;
 use crate::launch::guards::{self, Guards};
+use crate::launch::{self, Finished, Launch};
 use crate::ledger::git::LedgerGit;
-use crate::ledger::records::{DATE_FORMAT, FORMAT_VERSION, RunJournal, Stage, StageResult};
+use crate::ledger::records::{
+    DATE_FORMAT, FORMAT_VERSION, RunJournal, ServedModel, Stage, StageResult,
+};
 use crate::ledger::store::Ledger;
 use agent_launch::Interrupt;
 use std::path::{Path, PathBuf};
@@ -279,6 +282,47 @@ impl Run {
         self.ledger_git
             .commit_all(&format!("Record the {} stage of {date}", stage_name(stage)))
             .map(drop)
+    }
+
+    /// Launches a worker, recording each attempt in the journal. A Claude
+    /// attempt that ran to its end with no served model named is listed for
+    /// the operator, since the model its tier asks for went unconfirmed.
+    ///
+    /// # Errors
+    ///
+    /// Fails when an attempt cannot be prepared or launched, and when a
+    /// signal ends the worker.
+    pub fn launch(&mut self, launch: &Launch) -> Result<Finished> {
+        let first = self.journal.launches.len();
+        let finished = launch::run(
+            launch,
+            &self.docket_bin,
+            &self.interrupt,
+            &mut self.journal.launches,
+        );
+        for attempt in &self.journal.launches[first..] {
+            if attempt.harness == Harness::Claude.program()
+                && attempt.served_model == ServedModel::Unconfirmed
+                && attempt.outcome == "done"
+            {
+                let notice = format!(
+                    "the {} launch{} named no served model, so the {} model its tier asks for \
+                     is unconfirmed; its output is in {}",
+                    attempt.role,
+                    attempt
+                        .issue
+                        .as_deref()
+                        .map(|issue| format!(" for issue {issue}"))
+                        .unwrap_or_default(),
+                    attempt.model,
+                    attempt.attempt_dir.display()
+                );
+                if !self.journal.notices.contains(&notice) {
+                    self.journal.notices.push(notice);
+                }
+            }
+        }
+        finished
     }
 
     /// Fails when SIGTERM or SIGINT arrived, so the run stops between steps

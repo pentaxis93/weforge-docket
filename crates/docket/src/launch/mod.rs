@@ -1,7 +1,8 @@
 //! Launching one worker: its harness on its tier's model, confined by the
-//! guards, ended at its timeout, relaunched once when it crashes, and failed
-//! when its shells would bypass the shim or the harness served another model
-//! than the tier asks for.
+//! guards, ended at its timeout, relaunched once when it crashes before the
+//! deadline, and unsettled when its shells would bypass the shim, the harness
+//! served another model than the tier asks for, or it never started its tool
+//! server.
 
 mod attempt;
 pub mod bindings;
@@ -19,6 +20,7 @@ use guards::Guards;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use time::OffsetDateTime;
 
 /// One worker to launch.
 #[derive(Clone, Debug)]
@@ -40,6 +42,8 @@ pub struct Launch {
     pub guards: Guards,
     /// The ssh-agent socket holding the loop's key, when one is configured.
     pub ssh_auth_sock: Option<PathBuf>,
+    /// The run's soft deadline: a crashed attempt is not relaunched after it.
+    pub deadline: OffsetDateTime,
 }
 
 /// How a launch ended.
@@ -49,13 +53,17 @@ pub enum Finished {
         last_message: String,
         served: ServedModel,
     },
-    Failed {
-        reason: String,
-    },
+    /// The worker failed: it crashed twice after its tool server started.
+    Failed { reason: String },
     /// The worker reached its timeout and was terminated.
-    Stopped {
-        after: Duration,
-    },
+    Stopped { after: Duration },
+    /// The launch came to no result the worker owns, for a cause outside it:
+    /// the works' environment refused it (a shell that would bypass the shim,
+    /// a harness that served another model than the tier asks for, or one
+    /// that crashed before its tool server started), or the deadline passed
+    /// before a crashed attempt's relaunch. Whatever it was for stays where
+    /// it was.
+    Unsettled { reason: String },
 }
 
 /// What one attempt settled: the launch's end, or a crash that may be
@@ -65,8 +73,8 @@ enum Settled {
     Crashed(String),
 }
 
-/// Launches the worker, and once more when the first attempt crashes,
-/// appending a record of each attempt to `record`.
+/// Launches the worker, and once more when the first attempt crashes before
+/// the deadline, appending a record of each attempt to `record`.
 ///
 /// # Errors
 ///
@@ -78,17 +86,21 @@ pub fn run(
     interrupt: &Interrupt,
     record: &mut Vec<LaunchRecord>,
 ) -> Result<Finished> {
-    if let Settled::Finished(finished) = settle(launch, 1, docket, interrupt, record)? {
-        return Ok(finished);
+    let reason = match settle(launch, 1, docket, interrupt, record)? {
+        Settled::Finished(finished) => return Ok(finished),
+        Settled::Crashed(reason) => reason,
+    };
+    if OffsetDateTime::now_utc() >= launch.deadline {
+        return Ok(Finished::Unsettled {
+            reason: format!("{reason}; the deadline passed before its relaunch"),
+        });
     }
     match settle(launch, 2, docket, interrupt, record)? {
         Settled::Finished(finished) => Ok(finished),
-        Settled::Crashed(mut reason) => {
-            if !tools::started(&launch.session) {
-                reason.push_str("; the tool server was never initialized");
-            }
-            Ok(Finished::Failed { reason })
-        }
+        Settled::Crashed(reason) if !tools::started(&launch.session) => Ok(Finished::Unsettled {
+            reason: format!("{reason}; the tool server was never initialized"),
+        }),
+        Settled::Crashed(reason) => Ok(Finished::Failed { reason }),
     }
 }
 
@@ -134,7 +146,7 @@ fn settle(
         }
         Ended::Unguarded(reason) => {
             keep(reason);
-            return Ok(Settled::Finished(Finished::Failed {
+            return Ok(Settled::Finished(Finished::Unsettled {
                 reason: reason.clone(),
             }));
         }
@@ -146,7 +158,7 @@ fn settle(
             binding.tier, binding.model
         );
         keep(&reason);
-        return Ok(Settled::Finished(Finished::Failed { reason }));
+        return Ok(Settled::Finished(Finished::Unsettled { reason }));
     }
     if let Some(reason) = crash(facts) {
         keep(&reason);

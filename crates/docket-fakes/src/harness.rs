@@ -76,10 +76,14 @@ pub fn main(program: &str, args: &[String]) -> i32 {
         .find_map(|action| action["served_model"].as_str())
         .unwrap_or(requested);
     if program == "claude" {
-        println!(
-            "{}",
-            json!({"type": "system", "subtype": "init", "model": served, "mcp_servers": [{"name": "docket", "status": "connected"}]})
-        );
+        let mut init = json!({"type": "system", "subtype": "init", "model": served, "mcp_servers": [{"name": "docket", "status": "connected"}]});
+        // An empty served model stands for a harness that names none.
+        if served.is_empty()
+            && let Some(init) = init.as_object_mut()
+        {
+            init.remove("model");
+        }
+        println!("{init}");
     } else {
         println!("{}", json!({"type": "thread.started"}));
     }

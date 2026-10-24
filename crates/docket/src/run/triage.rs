@@ -9,7 +9,7 @@ use crate::doctrine;
 use crate::error::{Context, Error, Result};
 use crate::forge::{Issue, IssueHistory, IssueState, Rad};
 use crate::json;
-use crate::launch::{self, Finished, Launch};
+use crate::launch::{Finished, Launch};
 use crate::ledger::records::{
     DATE_FORMAT, Escalation, EscalationStatus, FORMAT_VERSION, Invalidation, Outcome, PriorOutcome,
     RecordStatus, Stage, TriageRecord, WriteKind,
@@ -119,7 +119,11 @@ fn cover(
     // A launch that failed has been relaunched once already when it crashed,
     // or would fail again as it did; one that finished or ran out of time is
     // given the issues it left.
-    let relaunch = !unfiled.is_empty() && !matches!(finished, Finished::Failed { .. });
+    let relaunch = !unfiled.is_empty()
+        && !matches!(
+            finished,
+            Finished::Failed { .. } | Finished::Unsettled { .. }
+        );
     if relaunch && r.past_deadline() {
         r.journal.unfinished.push(format!(
             "the deadline passed before the second triage launch of {name}; none was made"
@@ -171,6 +175,7 @@ fn problem(finished: &Finished) -> Option<String> {
     match finished {
         Finished::Done { .. } => None,
         Finished::Failed { reason } => Some(format!("failed: {reason}")),
+        Finished::Unsettled { reason } => Some(format!("came to no result: {reason}")),
         Finished::Stopped { after } => Some(format!(
             "was stopped at its timeout after {} minutes",
             after.as_secs() / 60
@@ -192,13 +197,9 @@ fn launch_worker(r: &mut Run, session: &Path, worktree: &Path, prompt: String) -
         issue: None,
         guards: r.guards.clone(),
         ssh_auth_sock: r.config.identity.ssh_auth_sock.clone(),
+        deadline: r.journal.deadline_at,
     };
-    launch::run(
-        &launch,
-        &r.docket_bin,
-        &r.interrupt,
-        &mut r.journal.launches,
-    )
+    r.launch(&launch)
 }
 
 /// The issues among `ids` that have no filing in `session`.

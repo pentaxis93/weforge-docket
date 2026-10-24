@@ -1037,7 +1037,9 @@ fn an_implementers_own_review_does_not_stand_for_the_ship_review() {
 fn a_patch_a_failed_implementer_pushed_is_named_and_never_taken_up_again() {
     let s = setup();
     let issue = s.issue(1);
+    // The worker reaches its tool server, so its crashes are its own.
     let pushed_then_crashed = json!([
+        {"call": "file_triage", "arguments": {}},
         commit("docs/loop.md", "The loop is called docket.\n"),
         {"push_patch": {
             "title": "Name the loop",
@@ -1151,4 +1153,106 @@ fn a_merge_left_unconfirmed_reaches_its_closing_write_after_the_target_moves_on(
         "{:?}",
         s.ledger.escalations()
     );
+}
+
+#[test]
+fn a_ship_launch_whose_harness_never_started_its_tool_server_leaves_the_issue_at_the_review() {
+    let s = setup();
+    let issue = s.issue(1);
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [implement(&issue, "docs/loop.md")],
+        "ship": [[{"exit": 1}], [{"exit": 1}]],
+    }));
+    let today = s.today();
+    let main = s.forge_branch("main");
+
+    s.run(today, 1);
+
+    let execution = s.record(&issue).execution.expect("an execution");
+    assert_eq!(execution.step, Step::Ship);
+    assert_eq!(execution.ship_launch, None);
+    assert!(matches!(
+        s.record(&issue).outcome,
+        Some(Outcome::Routine { .. })
+    ));
+    assert!(s.ledger.escalations().unwrap().is_empty());
+    let line = format!(
+        "weforge {}: the ship launch for issue {issue} came to no result of its own: the worker \
+         exited with status 1; the tool server was never initialized; the issue stays at the \
+         review, and nothing is escalated",
+        &issue[..7]
+    );
+    assert!(
+        s.journal(today).unfinished.contains(&line),
+        "{:?}",
+        s.journal(today).unfinished
+    );
+    let briefing = fs::read_to_string(
+        s.ledger
+            .root()
+            .join("briefings")
+            .join(format!("{}.md", day(today))),
+    )
+    .expect("the briefing");
+    let unfinished = &briefing[briefing.find("## 4. Unfinished work").expect("section 4")..];
+    assert!(unfinished.contains(&line), "{briefing}");
+    assert_eq!(s.forge_branch("main"), main);
+
+    // Once the harness starts again, the review goes on.
+    s.world.plan(json!({"ship": [accept(&issue)]}));
+    s.run(today + Duration::days(1), 0);
+    assert_eq!(s.execution_step(&issue), Step::Done);
+    assert_eq!(s.prompts("implement").len(), 1);
+}
+
+#[test]
+fn an_implementation_served_by_another_model_is_repaired_and_not_escalated() {
+    let s = setup();
+    let issue = s.issue(1);
+    let mut served_elsewhere = implement(&issue, "docs/loop.md");
+    served_elsewhere
+        .as_array_mut()
+        .expect("a launch is a list")
+        .insert(0, json!({"served_model": "some-other-model"}));
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [served_elsewhere],
+    }));
+    let today = s.today();
+
+    s.run(today, 1);
+
+    let execution = s.record(&issue).execution.expect("an execution");
+    assert_eq!(execution.step, Step::Implement);
+    let patch = execution
+        .patch
+        .expect("the launch's patch is the execution's");
+    assert!(s.ledger.escalations().unwrap().is_empty());
+    assert!(s.prompts("ship").is_empty());
+    let unfinished = s.journal(today).unfinished.join("\n");
+    assert!(
+        unfinished.contains("the implementation launch for issue")
+            && unfinished.contains("the harness served some-other-model")
+            && unfinished.contains("nothing is escalated"),
+        "{unfinished}"
+    );
+
+    // The next launch, served the right model, repairs the same patch.
+    s.world.plan(json!({
+        "implement": [repair(&issue, "docs/loop.md")],
+        "ship": [accept(&issue)],
+    }));
+    s.run(today + Duration::days(1), 0);
+
+    let prompts = s.prompts("implement");
+    assert_eq!(prompts.len(), 2);
+    let repair = prompts[1]["prompt"].as_str().expect("a prompt");
+    assert!(
+        repair.contains(&format!("- patch: {patch}\n"))
+            && repair.contains("came to no result of its own: the harness served some-other-model"),
+        "{repair}"
+    );
+    assert_eq!(s.execution_step(&issue), Step::Done);
+    assert_eq!(s.rad.patch_ids(WEFORGE_RID).unwrap(), [patch]);
 }

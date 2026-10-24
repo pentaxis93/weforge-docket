@@ -14,7 +14,7 @@ use crate::doctrine;
 use crate::error::{Context, Error, Result};
 use crate::forge::{Issue, PatchState, PatchStatus, Review, Revision, Verdict};
 use crate::json;
-use crate::launch::{self, Finished, Launch};
+use crate::launch::{Finished, Launch};
 use crate::ledger::records::{
     Completion, Escalation, EscalationStatus, Execution, FORMAT_VERSION, Invalidation, Outcome,
     PriorOutcome, RecordStatus, ShipLaunch, Stage, Step, TriageRecord, WriteKind,
@@ -267,6 +267,10 @@ fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Resul
     open_follow_ups(r, repo, record, patch.as_deref())?;
     match finished {
         Finished::Stopped { after } => return stopped(r, record, &shown, "implementation", after),
+        Finished::Unsettled { reason } => {
+            let left = if under_repair.is_none() { patch } else { None };
+            return implementation_unsettled(r, record, &shown, left, &reason);
+        }
         Finished::Failed { reason } => {
             let raise = Raise::failed(
                 record,
@@ -300,6 +304,30 @@ fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Resul
         None => Raise::failed(record, "the implementation worker reported no outcome"),
     };
     escalate(r, repo, record, raise)
+}
+
+/// Keeps the record at the implementation after a launch that came to no
+/// result of its own. A patch it `left` is the execution's, and the next
+/// launch repairs it, told why this one came to nothing.
+fn implementation_unsettled(
+    r: &mut Run,
+    record: &mut TriageRecord,
+    shown: &str,
+    left: Option<String>,
+    reason: &str,
+) -> Result<Next> {
+    if let Some(left) = left {
+        let brief = format!(
+            "The launch that published patch {left} came to no result of its own: {reason}. \
+             Check the patch against the issue and its acceptance as if it were new, and repair \
+             whatever it needs."
+        );
+        let execution = execution_mut(record)?;
+        json::write_text_atomic(&brief_path(&execution.worktree), &brief)?;
+        execution.patch = Some(left);
+        r.ledger.write_triage(record)?;
+    }
+    Ok(unsettled(r, record, shown, "implementation", reason))
 }
 
 /// Step 2: static routing on the patch's latest revision.
@@ -373,8 +401,15 @@ fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Nex
     let finished = launch_worker(r, Role::Ship, &session, &worktree, prompt, &record.issue)?;
     let reported = reported(&session, &record.issue)?;
     open_follow_ups(r, repo, record, Some(&patch))?;
-    if let Finished::Stopped { after } = finished {
-        return stopped(r, record, &shown, "ship", after);
+    match finished {
+        Finished::Stopped { after } => return stopped(r, record, &shown, "ship", after),
+        Finished::Unsettled { reason } => {
+            // What the launch recorded on the patch is not its review.
+            execution_mut(record)?.ship_launch = None;
+            r.ledger.write_triage(record)?;
+            return Ok(unsettled(r, record, &shown, "ship", &reason));
+        }
+        Finished::Done { .. } | Finished::Failed { .. } => {}
     }
     let state = r.rad.patch(&repo.rid, &patch)?;
     let latest = state.latest().clone();
@@ -1013,6 +1048,21 @@ fn stopped(
     Ok(Next::Wait)
 }
 
+/// Lists a launch that came to no result the worker owns; the record keeps
+/// its step, and the same cause is listed each night it recurs.
+fn unsettled(r: &mut Run, record: &TriageRecord, shown: &str, worker: &str, reason: &str) -> Next {
+    let at = record
+        .execution
+        .as_ref()
+        .map_or("its start", |execution| step_name(execution.step));
+    r.journal.unfinished.push(format!(
+        "{shown}: the {worker} launch for issue {} came to no result of its own: {reason}; the \
+         issue stays at {at}, and nothing is escalated",
+        record.issue
+    ));
+    Next::Wait
+}
+
 /// Lists a launch the deadline prevented; the record keeps its step.
 fn late(r: &mut Run, what: &str, shown: &str) -> Next {
     r.journal.unfinished.push(format!(
@@ -1095,13 +1145,9 @@ fn launch_worker(
         issue: Some(issue.to_string()),
         guards: r.guards.clone(),
         ssh_auth_sock: r.config.identity.ssh_auth_sock.clone(),
+        deadline: r.journal.deadline_at,
     };
-    launch::run(
-        &launch,
-        &r.docket_bin,
-        &r.interrupt,
-        &mut r.journal.launches,
-    )
+    r.launch(&launch)
 }
 
 /// Stages a launch's session in a fresh directory under

@@ -155,6 +155,52 @@ fn the_sync_stage_clones_the_repository_arms_it_and_notes_its_open_issues() {
 }
 
 #[test]
+fn a_claude_launch_that_names_no_served_model_is_listed_without_failing_the_run() {
+    let world = World::new();
+    let id = world.forge.open_issue(
+        world.weforge_rid(),
+        support::DID,
+        "A bug",
+        "It breaks.",
+        1_791_000_000_000,
+    );
+    world.plan(json!({"triage": [[
+        {"served_model": ""},
+        {
+            "call": "file_triage",
+            "arguments": {
+                "issue": id,
+                "outcome": {
+                    "kind": "defer",
+                    "reason": "It waits on the release.",
+                    "revisit": {"type": "after", "date": "2099-01-01"}
+                },
+                "evidence": "Read the issue."
+            }
+        }
+    ]]}));
+    let today = world.today();
+
+    let output = world.run(&today);
+
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let journal = journal_file(&world, &today);
+    let notices = journal["notices"].as_array().expect("a list of notices");
+    assert_eq!(notices.len(), 1, "{notices:?}");
+    let notice = notices[0].as_str().expect("a notice");
+    assert!(
+        notice.starts_with("the triage launch named no served model, so the ")
+            && notice.contains(" model its tier asks for is unconfirmed"),
+        "{notice}"
+    );
+    assert_eq!(journal["unfinished"], json!([]));
+    let briefing = briefing(&world, &today);
+    let unfinished = &briefing[briefing.find("## 4. Unfinished work").expect("section 4")..];
+    assert!(unfinished.contains(notice), "{briefing}");
+    assert!(briefing.contains("completed every stage"), "{briefing}");
+}
+
+#[test]
 fn a_second_firing_while_the_lock_is_held_does_nothing() {
     let world = World::new();
     fs::create_dir_all(&world.work).expect("the work area");
