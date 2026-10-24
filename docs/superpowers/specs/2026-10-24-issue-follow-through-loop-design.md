@@ -50,7 +50,9 @@ issues are routine, and routing the rest well.
 - Extracting the shared Runtime in advance. The loop takes two pieces from
   Gazette and builds nothing generic.
 - Building CI or a merge gate. Until they exist, the project's own checks and
-  the review inside the ship path are the only checks.
+  the review inside the ship path are the only checks. Once CI exists, the
+  works is changed to use it before it merges; that change is a plan of its
+  own, and nothing here prepares for it beyond keeping the merge in one place.
 
 ## Anti-goals
 
