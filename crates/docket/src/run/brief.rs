@@ -42,13 +42,16 @@ pub fn run(r: &mut Run) -> Result<Option<String>> {
     Ok(deliver(&r.rad, &r.ledger_git, &r.config))
 }
 
-/// Re-renders the briefing of `date` from the ledger and prints it. The
-/// text is the committed `briefings/<date>.md`.
+/// Prints the briefing of `date`: the committed `briefings/<date>.md`, byte
+/// for byte, when the ledger holds it. Only when it does not is the briefing
+/// rendered from the ledger's records of that run, which writes nothing; a
+/// briefing rendered for a past date reflects the ledger as it is now, not as
+/// it was that morning.
 ///
 /// # Errors
 ///
 /// Returns the failure to load the configuration or read the ledger, or that
-/// the ledger holds no run of `date`.
+/// the ledger holds no briefing or run of `date`.
 pub fn print(config_path: &Path, date: Date) -> Result<()> {
     let config = crate::config::load(config_path)?;
     let checkout = config.work.join("ledger");
@@ -59,16 +62,20 @@ pub fn print(config_path: &Path, date: Date) -> Result<()> {
         )));
     }
     let ledger = Ledger::open(&checkout)?;
-    let journal = ledger.journal(date)?.ok_or_else(|| {
-        Error::new(format!(
-            "the ledger holds no run of {}",
-            date.format(DATE_FORMAT).unwrap_or_default()
-        ))
-    })?;
-    let previous = ledger.journal_before(date)?;
-    let text = rerender(&ledger, &config, &journal, previous.as_ref())?;
+    let text = if let Some(committed) = ledger.briefing(date)? {
+        committed
+    } else {
+        let journal = ledger.journal(date)?.ok_or_else(|| {
+            Error::new(format!(
+                "the ledger holds no briefing or run of {}",
+                date.format(DATE_FORMAT).unwrap_or_default()
+            ))
+        })?;
+        let previous = ledger.journal_before(date)?;
+        rerender(&ledger, &config, &journal, previous.as_ref())?.into_bytes()
+    };
     std::io::stdout()
-        .write_all(text.as_bytes())
+        .write_all(&text)
         .map_err(|error| Error::new(format!("cannot print the briefing: {error}")))
 }
 

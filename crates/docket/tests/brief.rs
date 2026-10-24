@@ -686,6 +686,25 @@ fn brief_rerenders_the_same_text_from_the_ledger() {
     assert_eq!(text(&printed.stdout), committed);
     assert_eq!(s.triage(&issue).standing_listed, Some(today_date));
 
+    // With no committed briefing the text is rendered from the ledger, and
+    // it is the same text.
+    fs::remove_file(s.world.ledger().join(format!("briefings/{today}.md"))).unwrap();
+    let rendered = s
+        .world
+        .docket()
+        .args(["brief", "--config"])
+        .arg(&s.world.config)
+        .args(["--date", &today])
+        .output()
+        .unwrap();
+    assert_eq!(
+        rendered.status.code(),
+        Some(0),
+        "{}",
+        text(&rendered.stderr)
+    );
+    assert_eq!(text(&rendered.stdout), committed);
+
     let unknown = s
         .world
         .docket()
@@ -696,7 +715,7 @@ fn brief_rerenders_the_same_text_from_the_ledger() {
         .unwrap();
     assert_eq!(unknown.status.code(), Some(2));
     assert!(
-        text(&unknown.stderr).contains("no run of 2020-01-01"),
+        text(&unknown.stderr).contains("no briefing or run of 2020-01-01"),
         "{}",
         text(&unknown.stderr)
     );
@@ -725,4 +744,43 @@ fn a_judgment_dated_before_the_filing_counts_as_no_wait() {
     let m = measure(&s.ledger, &s.config, &s.rad, &night, today).unwrap();
 
     assert_eq!(m.median_filing_to_first_triage_hours, Some(0.0));
+}
+
+#[test]
+fn brief_prints_an_earlier_days_committed_briefing_after_a_later_run_changed_the_ledger() {
+    let s = setup();
+    let first = Date::parse(&s.world.today(), DATE_FORMAT).unwrap() + Duration::days(1);
+    let second = first + Duration::days(1);
+    s.put(&escalation("esc-1", first, EscalationStatus::Standing));
+    let run = |date: Date| {
+        let output = s.world.run(&date.format(DATE_FORMAT).unwrap());
+        assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+        fs::read_to_string(s.world.ledger().join(format!(
+            "briefings/{}.md",
+            date.format(DATE_FORMAT).unwrap()
+        )))
+        .unwrap()
+    };
+    let one = run(first);
+    assert!(one.contains("### New this run\n\n- esc-1:"), "{one}");
+
+    // The operator's answer cannot be read, which changes the escalation.
+    let answer = s.ledger.root().join("escalations/esc-1/answer-1.md");
+    fs::write(answer, "no decision here\n").unwrap();
+    let two = run(second);
+    assert!(
+        two.contains("the answer answer-1.md is unreadable"),
+        "{two}"
+    );
+
+    let printed = s
+        .world
+        .docket()
+        .args(["brief", "--config"])
+        .arg(&s.world.config)
+        .args(["--date", &first.format(DATE_FORMAT).unwrap()])
+        .output()
+        .unwrap();
+    assert_eq!(printed.status.code(), Some(0), "{}", text(&printed.stderr));
+    assert_eq!(text(&printed.stdout), one);
 }

@@ -232,6 +232,27 @@ impl Ledger {
         self.write_text("briefings", &format!("{}.md", day(date)), text)
     }
 
+    /// The committed briefing of `date` as written, or `None` when the
+    /// ledger holds none.
+    ///
+    /// # Errors
+    ///
+    /// Returns the read failure.
+    pub fn briefing(&self, date: Date) -> Result<Option<Vec<u8>>> {
+        let path = self
+            .root
+            .join("briefings")
+            .join(format!("{}.md", day(date)));
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(Error::new(format!(
+                "cannot read {}: {error}",
+                path.display()
+            ))),
+        }
+    }
+
     /// # Errors
     ///
     /// Returns the write failure.
