@@ -337,6 +337,60 @@ fn a_failed_announce_exits_3_naming_the_repository() {
 }
 
 #[test]
+fn a_stage_that_fails_is_listed_as_unfinished_and_the_run_still_briefs() {
+    let world = World::new();
+    let today = world.today();
+    let scripted = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/rad-scripted");
+    let config = world.config_with(|table| {
+        table["harnesses"]["rad_bin"] = scripted.to_str().expect("a UTF-8 path").into();
+    });
+    let output = world
+        .dispatch()
+        .env("DISPATCH_TEST_RAD", world.bin.join("rad"))
+        .env(
+            "DISPATCH_TEST_PRELUDE",
+            format!(
+                "[ \"$1\" = sync ] && [ \"$2\" = --fetch ] && [ \"$3\" = {} ] && {{ echo 'no seed reachable'; exit 1; }}",
+                world.weforge_rid()
+            ),
+        )
+        .args(["run", "--config"])
+        .arg(&config)
+        .args(["--date", &today])
+        .output()
+        .expect("dispatch runs");
+
+    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
+    let journal = journal_file(&world, &today);
+    assert_eq!(journal["complete"], true);
+    assert_eq!(
+        stage_names(&journal),
+        ["sync", "reconcile", "triage", "execute", "brief"]
+    );
+    let note = journal["stages"][0]["notes"][0].as_str().expect("a note");
+    assert!(
+        note.starts_with("failed: ") && note.contains("no seed reachable"),
+        "{note}"
+    );
+    let unfinished = journal["unfinished"][0].as_str().expect("an entry");
+    assert!(
+        unfinished.starts_with("the sync stage failed: ")
+            && unfinished.contains("no seed reachable"),
+        "{unfinished}"
+    );
+    let mut rad = Rad::new(&dispatch::config::load(&world.config).expect("the world loads"));
+    rad.env.extend(world.fake_env());
+    let rid = rad
+        .repository_id(&world.ledger())
+        .expect("the ledger has a RID");
+    let published = git(
+        &world.forge.git_dir(&rid),
+        &["show", &format!("main:briefings/{today}.md")],
+    );
+    assert!(published.contains("the sync stage failed"), "{published}");
+}
+
+#[test]
 fn inspect_names_the_ledger_and_the_last_run() {
     let world = World::new();
     let today = world.today();

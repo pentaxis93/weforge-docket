@@ -207,9 +207,13 @@ impl Run {
             }
             self.check_interrupt()?;
             match stage {
-                Stage::Sync => sync::run(self)?,
-                Stage::Reconcile => self.finish_stage(stage, vec![NOTHING_TO_DO.to_string()])?,
-                Stage::Triage | Stage::Execute => self.launching_stage(stage)?,
+                Stage::Sync => self.guarded(stage, sync::run)?,
+                Stage::Reconcile => self.guarded(stage, |run| {
+                    run.finish_stage(stage, vec![NOTHING_TO_DO.to_string()])
+                })?,
+                Stage::Triage | Stage::Execute => {
+                    self.guarded(stage, |run| run.launching_stage(stage))?;
+                }
                 Stage::Brief => {
                     if let Some(reason) = brief::run(self)? {
                         eprintln!("dispatch: {reason}");
@@ -219,6 +223,23 @@ impl Run {
             }
         }
         Ok(exit_code(&self.journal))
+    }
+
+    /// Runs a stage before Brief. A stage that fails is finished as failed and
+    /// listed as unfinished, so the cycle still reaches the briefing and a
+    /// resume does not repeat it. A signal, or a failure after the stage was
+    /// recorded, stops the run: there is nothing sound to brief.
+    fn guarded(&mut self, stage: Stage, work: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
+        let Err(error) = work(self) else {
+            return Ok(());
+        };
+        if self.interrupt.received().is_some() || self.stage_done(stage) {
+            return Err(error);
+        }
+        self.journal
+            .unfinished
+            .push(format!("the {} stage failed: {error}", stage_name(stage)));
+        self.finish_stage(stage, vec![format!("failed: {error}")])
     }
 
     /// A stage that launches workers. After the deadline it launches nothing
