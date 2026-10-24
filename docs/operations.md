@@ -423,7 +423,14 @@ repository.
 The tests run against fakes of `rad`, the harnesses and the forge. The first run
 on the real tools must confirm what the fakes only assume. Run it by hand
 (`docket run --config <file>`, from the same service environment the timer will
-use) and check, in order:
+use), starting it near the timer hour: 01:00 UTC with the template's
+`timer_hour_utc`. The works checks the soft deadline, `deadline_hours` later
+(06:00 UTC), before each launch, so a run started late may make its triage
+launches and miss the implementation and ship launches, and one started after
+the deadline makes none. A run that makes no launch leaves the served model and
+the profile check below unconfirmed, and one that misses the implementation and
+ship launches leaves a patch's push and fast-forward unconfirmed. Check, in
+order:
 
 - The Claude harness reports the served model exactly as `claude-opus-5-5`, the
   name `agent-types.toml` binds. A launch whose served model differs from the
