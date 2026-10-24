@@ -118,7 +118,9 @@ impl Ledger {
     }
 
     /// The operator's answer files of one escalation as (file name, text),
-    /// sorted by name.
+    /// sorted by name. Bytes that are not UTF-8 are replaced, so one garbled
+    /// file reaches the answer reader as text it can reject without hiding
+    /// the files beside it.
     ///
     /// # Errors
     ///
@@ -129,9 +131,9 @@ impl Ledger {
         for name in entry_names(&directory)? {
             if name.starts_with("answer-") && has_extension(&name, "md") {
                 let path = directory.join(&name);
-                let text = fs::read_to_string(&path)
-                    .context(|| format!("cannot read {}", path.display()))?;
-                answers.push((name, text));
+                let bytes =
+                    fs::read(&path).context(|| format!("cannot read {}", path.display()))?;
+                answers.push((name, String::from_utf8_lossy(&bytes).into_owned()));
             }
         }
         Ok(answers)
@@ -677,6 +679,22 @@ mod tests {
             ]
         );
         assert!(ledger.answer_files("esc-20261025-9").unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_answer_file_that_is_not_text_does_not_hide_the_others() {
+        let (dir, ledger) = ledger();
+        ledger
+            .write_escalation(&escalation("esc-20261025-1"))
+            .unwrap();
+        let directory = dir.path().join("escalations/esc-20261025-1");
+        fs::write(directory.join("answer-a.md"), "decision: close\n").unwrap();
+        fs::write(directory.join("answer-x.md"), [0xff, 0xfe, 0x00, 0x80]).unwrap();
+        let answers = ledger.answer_files("esc-20261025-1").unwrap();
+        let names: Vec<_> = answers.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["answer-a.md", "answer-x.md"]);
+        assert_eq!(answers[0].1, "decision: close\n");
+        assert!(!answers[1].1.contains("decision:"));
     }
 
     #[test]
