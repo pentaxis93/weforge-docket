@@ -1,5 +1,6 @@
-//! One attempt of a launch: its directory, its environment, the watcher that
-//! ends it at its timeout or the run's interrupt, and what its harness left.
+//! One attempt of a launch: its directory, its environment and the check
+//! that the worker's shells find the shim, the watcher that ends it at its
+//! timeout or the run's interrupt, and what its harness left.
 
 use super::Launch;
 use super::bindings::{self, CLAUDE_TOOLS_CONFIG, CODEX_LAST_MESSAGE, ToolServer};
@@ -26,6 +27,9 @@ pub(super) enum Ended {
     TimedOut,
     /// The run received this signal and the process group was terminated.
     Interrupted(i32),
+    /// Never launched: the worker's shells would find a `rad` other than the
+    /// shim, for this reason.
+    Unguarded(String),
 }
 
 pub(super) struct Attempt {
@@ -68,6 +72,15 @@ pub(super) fn run(
         }),
         settle_grace: agent_launch::SETTLE_GRACE,
     };
+
+    let checking = Instant::now();
+    if let Some(reason) = launch.guards.verify_path(&spec.env, &spec.cwd)? {
+        return Ok(Attempt {
+            dir,
+            ended: Ended::Unguarded(reason),
+            elapsed: checking.elapsed(),
+        });
+    }
 
     let own = Interrupt::new();
     // Set before the launch, the harness is never released.

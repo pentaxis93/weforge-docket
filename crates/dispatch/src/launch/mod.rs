@@ -1,6 +1,7 @@
 //! Launching one worker: its harness on its tier's model, confined by the
 //! guards, ended at its timeout, relaunched once when it crashes, and failed
-//! when the harness served another model than the tier asks for.
+//! when its shells would bypass the shim or the harness served another model
+//! than the tier asks for.
 
 mod attempt;
 pub mod bindings;
@@ -130,6 +131,12 @@ fn settle(
             keep("stopped at its timeout");
             clear_stale_git_locks(&launch.cwd)?;
             return Ok(Settled::Finished(Finished::Stopped { after: *elapsed }));
+        }
+        Ended::Unguarded(reason) => {
+            keep(reason);
+            return Ok(Settled::Finished(Finished::Failed {
+                reason: reason.clone(),
+            }));
         }
         Ended::Exited(facts) => facts,
     };

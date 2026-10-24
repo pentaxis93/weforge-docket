@@ -1,15 +1,17 @@
 //! The two guards that confine a worker holding the loop's key to opening,
 //! revising and reviewing patches: a `rad` shim first on its `PATH` that
-//! refuses issue and identity writes, and a pre-push hook in every clone the
-//! works makes that refuses any push but a patch's.
+//! refuses issue and identity writes, including those made through
+//! `rad cob`, and a pre-push hook in every clone the works makes that refuses
+//! any push but a patch's.
 
 use crate::error::{Context, Error, Result};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
 /// The hooks path the works' own pushes pass as `-c core.hooksPath=…`, so the
 /// worker's hook does not refuse the merge.
@@ -18,13 +20,26 @@ pub const UNGUARDED_HOOKS: &str = "/var/empty";
 /// The shim; `"__REAL_RAD__"` is replaced by the real `rad`, quoted.
 const SHIM: &str = r#"#!/bin/sh
 # dispatch's rad shim: issue and identity writes are the works' own acts.
+command=
 for a in "$@"; do
   case "$a" in
     -*) continue ;;
-    issue|id)
-      echo "dispatch: 'rad $a' is refused in a worker. The works makes issue and identity writes from your filed result; report what you needed in your result instead." >&2
+  esac
+  if [ -z "$command" ]; then
+    command=$a
+    case "$a" in
+      issue|id)
+        echo "dispatch: 'rad $a' is refused in a worker. The works makes issue and identity writes from your filed result; report what you needed in your result instead." >&2
+        exit 125 ;;
+      cob) continue ;;
+      *) break ;;
+    esac
+  fi
+  case "$a" in
+    show|list|log) break ;;
+    *)
+      echo "dispatch: 'rad cob $a' is refused in a worker; only 'rad cob show', 'rad cob list' and 'rad cob log' may run. The works makes issue and identity writes from your filed result; report what you needed in your result instead." >&2
       exit 125 ;;
-    *) break ;;
   esac
 done
 exec "__REAL_RAD__" "$@"
@@ -95,6 +110,44 @@ impl Guards {
         path
     }
 
+    /// Why a worker given `env` (added to this process's environment, as the
+    /// launcher adds it) and run in `cwd` would reach a `rad` other than the
+    /// shim from its shells, or `None` when it would not. A harness runs its
+    /// commands in the user's shell, whose profile may put another directory
+    /// before the shim; so the shell named by `SHELL` (else `/bin/sh`) is
+    /// asked, as a login shell and as an interactive one, where `rad` is.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the shell cannot be run or does not answer in time.
+    pub fn verify_path(&self, env: &[(OsString, OsString)], cwd: &Path) -> Result<Option<String>> {
+        let shim = self.bin.join("rad");
+        let shell = env
+            .iter()
+            .rev()
+            .find(|(key, _)| key == "SHELL")
+            .map(|(_, value)| value.clone())
+            .or_else(|| std::env::var_os("SHELL"))
+            .filter(|shell| !shell.is_empty())
+            .unwrap_or_else(|| OsString::from("/bin/sh"));
+        for (flag, mode) in [("-lc", "login"), ("-ic", "interactive")] {
+            let found = shell_rad(&shell, flag, env, cwd)?;
+            if Path::new(&found) != shim {
+                let found = if found.is_empty() {
+                    "no rad".to_string()
+                } else {
+                    format!("rad at {found}")
+                };
+                return Ok(Some(format!(
+                    "the worker's {mode} shell ({} {flag}) finds {found}, not the shim at {}; install the real rad outside every directory a shell profile adds to PATH and point harnesses.rad_bin at it",
+                    Path::new(&shell).display(),
+                    shim.display()
+                )));
+            }
+        }
+        Ok(None)
+    }
+
     /// Points `clone`'s hooks at the guards' hooks.
     ///
     /// # Errors
@@ -117,6 +170,58 @@ impl Guards {
         }
         Ok(())
     }
+}
+
+/// How long a shell's profile may take before `command -v rad` answers.
+const SHELL_ANSWER: Duration = Duration::from_secs(30);
+
+/// The last line `shell flag 'command -v rad'` prints, empty when it prints
+/// none.
+fn shell_rad(
+    shell: &OsStr,
+    flag: &str,
+    env: &[(OsString, OsString)],
+    cwd: &Path,
+) -> Result<String> {
+    let mut child = Command::new(shell)
+        .args([flag, "command -v rad"])
+        .current_dir(cwd)
+        .envs(env.iter().map(|(key, value)| (key, value)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context(|| format!("cannot run {} {flag}", Path::new(shell).display()))?;
+    let deadline = Instant::now() + SHELL_ANSWER;
+    loop {
+        let exited = child
+            .try_wait()
+            .context(|| format!("cannot wait for {}", Path::new(shell).display()))?;
+        if exited.is_some() {
+            break;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(Error::new(format!(
+                "{} {flag} did not say where rad is within {} seconds",
+                Path::new(shell).display(),
+                SHELL_ANSWER.as_secs()
+            )));
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut stdout = String::new();
+    if let Some(mut pipe) = child.stdout.take() {
+        pipe.read_to_string(&mut stdout)
+            .context(|| format!("cannot read {}", Path::new(shell).display()))?;
+    }
+    Ok(stdout
+        .lines()
+        .map(str::trim)
+        .rfind(|line| !line.is_empty())
+        .unwrap_or_default()
+        .to_string())
 }
 
 /// `word` as one single-quoted shell word.

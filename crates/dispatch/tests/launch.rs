@@ -194,12 +194,21 @@ impl Bench {
                 self.session.display()
             ),
             session: self.session.clone(),
-            env: self.world.fake_env(),
+            env: self.env(),
             timeout,
             issue: Some("1111111111111111111111111111111111111111".to_string()),
             guards: self.guards.clone(),
             ssh_auth_sock: Some(self.world.agent.socket.clone()),
         }
+    }
+
+    /// The fakes' variables, an empty `HOME` of the world's and `bash` as
+    /// the worker's shell.
+    fn env(&self) -> Vec<(OsString, OsString)> {
+        let mut env = self.world.fake_env();
+        env.push(("HOME".into(), self.world.root().join("home").into()));
+        env.push(("SHELL".into(), bash().into()));
+        env
     }
 
     fn journal(&self, name: &str) -> Vec<Value> {
@@ -209,6 +218,15 @@ impl Bench {
             .map(|line| serde_json::from_str(line).expect("a journal line is JSON"))
             .collect()
     }
+}
+
+/// The `bash` on the test's `PATH`.
+fn bash() -> PathBuf {
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path)
+        .map(|dir| dir.join("bash"))
+        .find(|candidate| candidate.is_file())
+        .expect("bash is installed")
 }
 
 /// Runs `launch` as the works would, outside any run.
@@ -311,6 +329,47 @@ fn the_shim_refuses_rad_issue_and_rad_id_with_exit_125() {
             text(&output.stderr)
         );
     }
+    for (args, named) in [
+        (
+            &[
+                "cob",
+                "update",
+                "--type",
+                "xyz.radicle.issue",
+                "--object",
+                "abc",
+            ][..],
+            "update",
+        ),
+        (
+            &[
+                "cob",
+                "create",
+                "--type",
+                "xyz.radicle.issue",
+                "--message",
+                "m",
+            ][..],
+            "create",
+        ),
+        (&["-q", "cob", "--quiet", "migrate"][..], "migrate"),
+    ] {
+        let output = shim(&guards, args);
+        assert_eq!(output.status.code(), Some(125), "{args:?}");
+        assert!(
+            output.stdout.is_empty(),
+            "{args:?}: {}",
+            text(&output.stdout)
+        );
+        let refused = format!(
+            "dispatch: 'rad cob {named}' is refused in a worker; only 'rad cob show', 'rad cob list' and 'rad cob log' may run."
+        );
+        assert!(
+            text(&output.stderr).starts_with(&refused),
+            "{args:?}: {}",
+            text(&output.stderr)
+        );
+    }
     let mode = fs::metadata(guards.bin.join("rad"))
         .expect("the shim exists")
         .permissions()
@@ -327,6 +386,24 @@ fn the_shim_passes_patch_and_other_subcommands_through() {
         &["sync", "--fetch"][..],
         &["--help"][..],
         &["self", "--did"][..],
+        &[
+            "cob",
+            "show",
+            "--type",
+            "xyz.radicle.issue",
+            "--object",
+            "abc",
+        ][..],
+        &[
+            "cob",
+            "log",
+            "--type",
+            "xyz.radicle.issue",
+            "--object",
+            "abc",
+        ][..],
+        &["cob", "list", "--type", "xyz.radicle.patch"][..],
+        &["cob"][..],
     ] {
         let output = shim(&guards, args);
         assert!(
@@ -467,6 +544,44 @@ fn a_crashing_worker_is_relaunched_once_then_fails() {
         assert!(dir.join("prompt.txt").is_file());
         assert!(dir.join("mcp.json").is_file());
     }
+}
+
+#[test]
+fn a_profile_that_puts_another_rad_before_the_shim_refuses_the_launch() {
+    let bench = Bench::new();
+    bench.world.plan(json!({"triage": [[]]}));
+    let other = bench.world.root().join("profile-bin");
+    fs::create_dir(&other).expect("the profile's bin");
+    fs::write(other.join("rad"), "#!/bin/sh\n").expect("another rad");
+    fs::set_permissions(other.join("rad"), fs::Permissions::from_mode(0o755))
+        .expect("an executable");
+    let home = bench.world.root().join("home");
+    fs::write(
+        home.join(".bashrc"),
+        format!("export PATH=\"{}:$PATH\"\n", other.display()),
+    )
+    .expect("a .bashrc");
+    let launch = bench.launch(Harness::Claude, Duration::from_secs(60));
+    let (finished, records) = run(&launch);
+    assert_eq!(
+        finished,
+        Finished::Failed {
+            reason: format!(
+                "the worker's interactive shell ({} -ic) finds rad at {}, not the shim at {}; install the real rad outside every directory a shell profile adds to PATH and point harnesses.rad_bin at it",
+                bash().display(),
+                other.join("rad").display(),
+                bench.guards.bin.join("rad").display()
+            )
+        }
+    );
+    assert!(bench.journal("journal.jsonl").is_empty());
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].served_model, ServedModel::Unconfirmed);
+    assert_eq!(records[0].attempt_dir, bench.session.join("attempt-1"));
+    let Finished::Failed { reason } = finished else {
+        unreachable!()
+    };
+    assert_eq!(records[0].outcome, reason);
 }
 
 #[test]
