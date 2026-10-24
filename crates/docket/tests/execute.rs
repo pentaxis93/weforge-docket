@@ -16,7 +16,8 @@ use docket::ledger::records::{
 use serde_json::{Value, json};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
+use std::time::Instant;
 use support::{DID, OPERATOR_DID, WEFORGE_RID, World, text};
 use time::{Date, Duration};
 
@@ -255,6 +256,85 @@ impl Setup {
                 .map(|j| j.unfinished)
         );
         output
+    }
+
+    /// `docket run` for `date` with `config`, sent SIGTERM once `ready`
+    /// holds; `then` runs after the signal. Returns what the run printed and
+    /// its exit status.
+    fn run_signalled(
+        &self,
+        config: &Path,
+        date: Date,
+        ready: impl Fn() -> bool,
+        then: impl FnOnce(),
+    ) -> Output {
+        let mut child = self
+            .world
+            .docket()
+            .args(["run", "--config"])
+            .arg(config)
+            .args(["--date", &day(date)])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("docket starts");
+        let deadline = Instant::now() + std::time::Duration::from_secs(120);
+        while !ready() {
+            assert!(
+                child
+                    .try_wait()
+                    .expect("docket can be waited for")
+                    .is_none(),
+                "docket ended before the signal"
+            );
+            assert!(Instant::now() < deadline, "the run never became ready");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        let signalled = Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()
+            .expect("kill runs");
+        assert!(signalled.success());
+        then();
+        child.wait_with_output().expect("docket ends")
+    }
+
+    /// Runs `date` until the routine issue's patch has passed its review and
+    /// checks, and stops it there with SIGTERM, leaving the record at the
+    /// merge. Returns the configuration whose check held the run.
+    fn stop_before_the_merge(&self, issue: &str, date: Date) -> PathBuf {
+        let config =
+            self.with_checks(
+                &["test -e \"$STATE/checked\" || { : > \"$STATE/checking\"; \
+             while [ ! -e \"$STATE/go\" ]; do :; done; : > \"$STATE/checked\"; }"],
+            );
+        self.world.plan(json!({
+            "triage": [triage_routine(&[issue])],
+            "implement": [implement(issue, "docs/loop.md")],
+            "ship": [accept(issue)],
+        }));
+        let state = self.world.state.clone();
+        let output = self.run_signalled(
+            &config,
+            date,
+            || state.join("checking").exists(),
+            || fs::write(state.join("go"), "").expect("the check is released"),
+        );
+        assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+        let execution = self.record(issue).execution.expect("an execution");
+        assert_eq!(execution.step, Step::Merge);
+        assert!(execution.reviewed_revision.is_some());
+        config
+    }
+
+    /// A comment on `issue` by the operator, which changes it.
+    fn comment(&self, issue: &str, body: &str) {
+        self.world.forge.append_op(
+            WEFORGE_RID,
+            issue,
+            OPERATOR_DID,
+            &[json!({"type": "comment", "body": body, "replyTo": issue})],
+        );
     }
 
     /// Puts a new commit on the forge's `main`, as another delegate's merge
@@ -1255,4 +1335,172 @@ fn an_implementation_served_by_another_model_is_repaired_and_not_escalated() {
     );
     assert_eq!(s.execution_step(&issue), Step::Done);
     assert_eq!(s.rad.patch_ids(WEFORGE_RID).unwrap(), [patch]);
+}
+
+#[test]
+fn a_reviewed_patch_goes_back_to_the_review_when_its_issue_changes_and_is_judged_routine_again() {
+    let s = setup();
+    let issue = s.issue(1);
+    let main = s.forge_branch("main");
+    let today = s.today();
+    let config = s.stop_before_the_merge(&issue, today);
+    let patch = s.patch(&issue);
+    assert_eq!(s.forge_branch("main"), main);
+
+    s.comment(&issue, "The README must also name the ledger.");
+    let reshape_and_accept = {
+        let mut actions = vec![
+            commit(
+                "docs/loop.md",
+                "The loop is called docket; its ledger is the ledger.\n",
+            ),
+            json!({"push_revision": "$PATCH"}),
+        ];
+        actions.extend(review(
+            &issue,
+            "accept",
+            "The change resolves the issue as it stands.",
+        ));
+        Value::Array(actions)
+    };
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "ship": [reshape_and_accept],
+    }));
+    let tomorrow = today + Duration::days(1);
+    s.run_with(&config, tomorrow, 0);
+
+    let ship = s.prompts("ship");
+    assert_eq!(
+        ship.len(),
+        2,
+        "the patch is reviewed again before it merges"
+    );
+    let again = ship[1]["prompt"].as_str().expect("a prompt");
+    assert!(
+        again.contains("## This launch: a review on a new revision"),
+        "{again}"
+    );
+    assert!(!again.contains("moved target"), "{again}");
+    let record = s.record(&issue);
+    assert!(matches!(
+        record.prior.last().map(|prior| &prior.invalidated_by),
+        Some(Invalidation::OtherIdentity { .. })
+    ));
+    let execution = record.execution.expect("an execution");
+    assert_eq!(execution.step, Step::Done);
+    assert_eq!(execution.patch.as_deref(), Some(patch.as_str()));
+    let state = s.rad.patch(WEFORGE_RID, &patch).unwrap();
+    assert_eq!(state.revisions.len(), 2);
+    assert_eq!(s.forge_branch("main"), state.latest().head);
+    assert_eq!(execution.merged_commit, Some(state.latest().head.clone()));
+}
+
+#[test]
+fn an_execution_ends_naming_its_patch_when_its_changed_issue_is_judged_not_routine() {
+    let s = setup();
+    let issue = s.issue(1);
+    let main = s.forge_branch("main");
+    let today = s.today();
+    let config = s.stop_before_the_merge(&issue, today);
+    let patch = s.patch(&issue);
+
+    s.comment(&issue, "This changes the configuration format after all.");
+    s.world.plan(json!({"triage": [[{
+        "call": "file_triage",
+        "arguments": {
+            "issue": issue,
+            "outcome": {
+                "kind": "escalate",
+                "decision": "Whether the configuration format may change.",
+                "options": ["Answer routine to go ahead."]
+            },
+            "evidence": "The new comment asks for a format change."
+        }
+    }]]}));
+    let tomorrow = today + Duration::days(1);
+    s.run_with(&config, tomorrow, 1);
+
+    assert_eq!(s.execution_step(&issue), Step::Ended);
+    let escalation = s.escalation(&issue);
+    assert_eq!(escalation.patch.as_deref(), Some(patch.as_str()));
+    let line = format!(
+        "weforge {}: the issue changed and was escalated as {}, so its execution ended at the \
+         review; patch {patch} is left open",
+        &issue[..7],
+        escalation.id
+    );
+    assert!(
+        s.journal(tomorrow).unfinished.contains(&line),
+        "{:?}",
+        s.journal(tomorrow).unfinished
+    );
+    assert_eq!(s.forge_branch("main"), main);
+    assert_eq!(s.prompts("ship").len(), 1);
+    assert!(!s.worktree(&issue).exists());
+
+    // A routine answer cannot send the old patch on to its merge.
+    let answers = s.ledger.root().join("escalations").join(&escalation.id);
+    fs::create_dir_all(&answers).unwrap();
+    fs::write(
+        answers.join("answer-1.md"),
+        "decision: routine\n\nThe README names the loop.\n",
+    )
+    .unwrap();
+    s.world.plan(json!({}));
+    s.run_with(&config, tomorrow + Duration::days(1), 0);
+
+    assert!(matches!(
+        s.ledger.escalation(&escalation.id).unwrap().unwrap().status,
+        docket::ledger::records::EscalationStatus::Unreadable { .. }
+    ));
+    assert_eq!(s.execution_step(&issue), Step::Ended);
+    assert_eq!(s.forge_branch("main"), main);
+}
+
+#[test]
+fn a_patch_pushed_before_a_signal_is_recorded_and_continued_after_a_new_judgment() {
+    let s = setup();
+    let issue = s.issue(1);
+    let pushed_then_held = json!([
+        commit("docs/loop.md", "The loop is called docket.\n"),
+        {"push_patch": {
+            "title": "Name the loop",
+            "description": format!("Resolves issue {issue}.\n\nThe README names the loop.")
+        }},
+        {"wait_for": "release"},
+    ]);
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "implement": [pushed_then_held],
+    }));
+    let today = s.today();
+
+    let output = s.run_signalled(
+        &s.world.config,
+        today,
+        || !s.rad.patch_ids(WEFORGE_RID).unwrap().is_empty(),
+        || {},
+    );
+
+    assert_eq!(output.status.code(), Some(2), "{}", text(&output.stderr));
+    let patches = s.rad.patch_ids(WEFORGE_RID).unwrap();
+    assert_eq!(patches.len(), 1);
+    let execution = s.record(&issue).execution.expect("an execution");
+    assert_eq!(execution.patch.as_deref(), Some(patches[0].as_str()));
+    assert_eq!(execution.step, Step::Routing);
+
+    // The issue changes and is judged routine again: the pushed patch is
+    // continued, and no second one is opened.
+    s.comment(&issue, "Please keep it short.");
+    s.world.plan(json!({
+        "triage": [triage_routine(&[&issue])],
+        "ship": [accept(&issue)],
+    }));
+    s.run(today + Duration::days(1), 0);
+
+    assert_eq!(s.prompts("implement").len(), 1);
+    assert_eq!(s.rad.patch_ids(WEFORGE_RID).unwrap(), patches);
+    assert_eq!(s.execution_step(&issue), Step::Done);
+    assert_eq!(s.patch(&issue), patches[0]);
 }

@@ -277,8 +277,12 @@ to report says `None.`:
    now holds, and what the loop did next; also deferrals that have stood past
    `deferral_age_days`, listed once.
 4. **Unfinished work**: failed checks, a refused push or merge, a worker that
-   died or was stopped, an unverified merge, answers the loop could not read and
-   answers naming an identifier it never raised.
+   died or was stopped, a launch the works' environment refused, an unverified
+   merge, an execution that ended because its issue changed and was judged
+   anything but routine (with the patch it left open), answers the loop could
+   not read and answers naming an identifier it never raised. Notices that
+   leave nothing unfinished follow, such as a Claude launch that named no
+   served model.
 5. **Audit sample**: completions to glance at, whatever the night looked like.
 6. **Measurements**: one line of counts, among them the issues older than
    fourteen days with no current triage (the loop is working when that stays at
@@ -292,6 +296,13 @@ work and its audit sample, each under "From the interrupted run of
 <date>" in sections 1, 4 and 5. No briefing for a night, and no such block the
 morning after, means the loop did not run, or that a run still holds the lock.
 
+An issue that changes while its execution is under way is judged afresh. When
+the new judgment is routine, nothing the execution did under the old one
+counts: a patch already reviewed goes back to the ship worker, which reviews a
+new revision of it against the issue as it now stands, before the checks and
+the merge run again. When it is not routine, the execution ends and its patch
+is left open and named in section 4, and in the escalation when the new
+judgment is one. A merge that already landed still gets its closing write.
 
 ## Answering an escalation
 

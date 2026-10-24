@@ -96,7 +96,7 @@ fn choose(r: &Run) -> Result<(Vec<(Repository, TriageRecord)>, usize)> {
                 && matches!(record.outcome, Some(Outcome::Routine { .. }));
             match record.execution.as_ref().map(|execution| execution.step) {
                 Some(Step::Resolve) => resuming.push((repo.clone(), record)),
-                None | Some(Step::Done | Step::Escalated) if routine => {
+                None | Some(Step::Done | Step::Escalated | Step::Ended) if routine => {
                     fresh.push((repo.clone(), record));
                 }
                 Some(_) if routine => resuming.push((repo.clone(), record)),
@@ -140,7 +140,7 @@ pub fn step(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result
             Step::Checks => check(r, repo, record)?,
             Step::Merge => merge(r, repo, record)?,
             Step::Resolve => resolve(r, repo, record)?,
-            Step::Done | Step::Escalated | Step::Stopped => return Ok(()),
+            Step::Done | Step::Escalated | Step::Stopped | Step::Ended => return Ok(()),
         };
         if next == Next::Wait {
             return Ok(());
@@ -153,7 +153,9 @@ pub fn step(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result
 /// has none, and the target may move once more in this run.
 fn prepare(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<()> {
     match record.execution.as_mut() {
-        Some(execution) if !matches!(execution.step, Step::Done | Step::Escalated) => {
+        Some(execution)
+            if !matches!(execution.step, Step::Done | Step::Escalated | Step::Ended) =>
+        {
             let mut changed = false;
             if execution.step == Step::Stopped {
                 execution.step = if execution.patch.is_some() {
@@ -240,14 +242,7 @@ fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Resul
     // which holds the same key, runs again.
     execution_mut(record)?.ship_launch = None;
     r.ledger.write_triage(record)?;
-    let finished = launch_worker(
-        r,
-        Role::Implement,
-        &session,
-        &worktree,
-        prompt,
-        &record.issue,
-    )?;
+    let finished = launch_implementer(r, repo, record, &session, prompt, under_repair.is_none())?;
     let reported = reported(&session, &record.issue)?;
     let patch = match &reported {
         Some(WorkResult::Patch { patch, .. }) => Some(patch.clone()),
@@ -304,6 +299,32 @@ fn implement(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Resul
         None => Raise::failed(record, "the implementation worker reported no outcome"),
     };
     escalate(r, repo, record, raise)
+}
+
+/// Launches the implementation worker. When a signal ends it, a patch it
+/// pushed for the issue is recorded first, while the judgment it worked
+/// under still names it, and the execution goes on from that patch.
+fn launch_implementer(
+    r: &mut Run,
+    repo: &Repository,
+    record: &mut TriageRecord,
+    session: &Path,
+    prompt: String,
+    adopt: bool,
+) -> Result<Finished> {
+    let worktree = execution(record)?.worktree.clone();
+    let issue = record.issue.clone();
+    let error = match launch_worker(r, Role::Implement, session, &worktree, prompt, &issue) {
+        Ok(finished) => return Ok(finished),
+        Err(error) => error,
+    };
+    if adopt && let Ok(Some(patch)) = open_patch_for(r, repo, record) {
+        let execution = execution_mut(record)?;
+        execution.patch = Some(patch);
+        execution.step = Step::Routing;
+        r.ledger.write_triage(record)?;
+    }
+    Err(error)
 }
 
 /// Keeps the record at the implementation after a launch that came to no
@@ -390,12 +411,15 @@ fn ship(r: &mut Run, repo: &Repository, record: &mut TriageRecord) -> Result<Nex
         &session,
         &r.config.harnesses.method_checkout,
     );
+    let already_reviewed = review_by(&latest, &me).is_some();
     if rebasing.is_some() {
         prompt = rebase_prompt(&prompt, &patch, &repo.target);
+    } else if already_reviewed {
+        prompt = again_prompt(&prompt, &patch, &latest.id, &repo.target);
     }
     execution_mut(record)?.ship_launch = Some(ShipLaunch {
         revision: latest.id.clone(),
-        already_reviewed: review_by(&latest, &me).is_some(),
+        already_reviewed,
     });
     r.ledger.write_triage(record)?;
     let finished = launch_worker(r, Role::Ship, &session, &worktree, prompt, &record.issue)?;
@@ -618,7 +642,10 @@ fn merged(
 /// The commit the patch was merged as, when that is the head of the revision
 /// the loop's review accepted: the works' own merge, which a run recorded
 /// before the forge confirmed it.
-fn merged_as_reviewed(record: &TriageRecord, state: &PatchState) -> Result<Option<String>> {
+pub(super) fn merged_as_reviewed(
+    record: &TriageRecord,
+    state: &PatchState,
+) -> Result<Option<String>> {
     let PatchStatus::Merged { commit, .. } = &state.status else {
         return Ok(None);
     };
@@ -1286,6 +1313,17 @@ fn rebase_prompt(first: &str, patch: &str, target: &str) -> String {
         .replacen("{{prompt}}", first.trim_end(), 1)
 }
 
+/// The prompt of a ship worker whose patch's latest `revision` already
+/// carries a review by the loop's key that does not count: the ship prompt,
+/// then a new revision to review.
+fn again_prompt(first: &str, patch: &str, revision: &str, target: &str) -> String {
+    doctrine::SHIP_AGAIN
+        .replace("{{patch}}", patch)
+        .replace("{{revision}}", revision)
+        .replace("{{target}}", target)
+        .replacen("{{prompt}}", first.trim_end(), 1)
+}
+
 /// The repository's instruction files at the root of `worktree`, by path.
 fn instructions(worktree: &Path) -> String {
     let found: Vec<String> = INSTRUCTIONS
@@ -1337,11 +1375,12 @@ fn standing(record: &TriageRecord) -> String {
             _ => "escalated".to_string(),
         },
         Step::Stopped => "stopped; the next run continues it".to_string(),
+        Step::Ended => "ended under a new judgment".to_string(),
         step => format!("left at {} for a later run", step_name(step)),
     }
 }
 
-fn step_name(step: Step) -> &'static str {
+pub(super) fn step_name(step: Step) -> &'static str {
     match step {
         Step::Implement => "the implementation",
         Step::Routing => "static routing",
@@ -1352,15 +1391,16 @@ fn step_name(step: Step) -> &'static str {
         Step::Done => "its end",
         Step::Escalated => "its escalation",
         Step::Stopped => "a stopped worker",
+        Step::Ended => "its end under a new judgment",
     }
 }
 
-fn shown(repo: &Repository, record: &TriageRecord) -> String {
+pub(super) fn shown(repo: &Repository, record: &TriageRecord) -> String {
     format!("{} {}", repo.name, short(&record.issue))
 }
 
 /// The branch of an issue's execution: `docket/<issue short>`.
-fn branch(issue: &str) -> String {
+pub(super) fn branch(issue: &str) -> String {
     format!("docket/{}", short(issue))
 }
 
@@ -1432,7 +1472,7 @@ fn check_out(worktree: &Path, branch: &str, head: &str) -> Result<()> {
 }
 
 /// Removes the worktree at `path`, the brief beside it and `branch`.
-fn discard(clone: &Path, path: &Path, branch: &str) -> Result<()> {
+pub(super) fn discard(clone: &Path, path: &Path, branch: &str) -> Result<()> {
     remove_worktree(clone, path)?;
     remove_file(&brief_path(path))?;
     if branch_exists(clone, branch)? {

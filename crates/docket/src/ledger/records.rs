@@ -200,6 +200,22 @@ pub enum Step {
     Done,
     Escalated,
     Stopped,
+    /// Ended when the issue was judged afresh and not routine; its patch is
+    /// left open.
+    Ended,
+}
+
+impl Step {
+    /// Whether an execution at this step still goes on to a launch, a review
+    /// or a merge. One at `Resolve` has merged and awaits only its closing
+    /// write.
+    #[must_use]
+    pub fn is_live(self) -> bool {
+        !matches!(
+            self,
+            Step::Resolve | Step::Done | Step::Escalated | Step::Ended
+        )
+    }
 }
 
 /// An issue a worker found worth filing, and where it was filed.

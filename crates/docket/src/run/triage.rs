@@ -2,7 +2,7 @@
 //! triage, once more for any it left unfiled, and the route and clarify
 //! writes the works makes from what was filed.
 
-use super::{Run, sync};
+use super::{Run, execute, sync};
 use crate::catalog::Role;
 use crate::config::Repository;
 use crate::doctrine;
@@ -12,7 +12,7 @@ use crate::json;
 use crate::launch::{Finished, Launch};
 use crate::ledger::records::{
     DATE_FORMAT, Escalation, EscalationStatus, FORMAT_VERSION, Invalidation, Outcome, PriorOutcome,
-    RecordStatus, Stage, TriageRecord, WriteKind,
+    RecordStatus, Stage, Step, TriageRecord, WriteKind,
 };
 use crate::process;
 use crate::tools::bound::{self, Permit};
@@ -90,7 +90,55 @@ fn triage_repository(r: &mut Run, repo: &Repository, notes: &mut Vec<String>) ->
         notes.push(format!("{name}: the triage worktree was left: {error}"));
     }
     notes.push(launched?);
+    notes.extend(ended_executions(r, repo, &records)?);
     Ok(())
+}
+
+/// Lists, for the operator, each execution that was under way before the
+/// triage and that a judgment other than routine ended, with the patch it
+/// leaves open, and discards its worktree and branch. Returns the notes.
+fn ended_executions(
+    r: &mut Run,
+    repo: &Repository,
+    staged: &[TriageRecord],
+) -> Result<Vec<String>> {
+    let mut notes = Vec::new();
+    for before in staged {
+        let Some(execution) = before.execution.as_ref().filter(|e| e.step.is_live()) else {
+            continue;
+        };
+        let Some(now) = r.ledger.triage(&repo.rid, &before.issue)? else {
+            continue;
+        };
+        if now.execution.as_ref().map(|e| e.step) != Some(Step::Ended) {
+            continue;
+        }
+        let shown = execute::shown(repo, &now);
+        let judged = match &now.outcome {
+            Some(Outcome::Escalate { escalation, .. }) => format!("escalated as {escalation}"),
+            Some(Outcome::Clarify { .. }) => "judged to need a clarification".to_string(),
+            Some(Outcome::Route { .. }) => "judged to belong elsewhere".to_string(),
+            Some(Outcome::Defer { .. }) => "deferred".to_string(),
+            Some(Outcome::Routine { .. }) | None => "judged afresh".to_string(),
+        };
+        let left = match &execution.patch {
+            Some(patch) => format!("; patch {patch} is left open"),
+            None => String::new(),
+        };
+        let line = format!(
+            "{shown}: the issue changed and was {judged}, so its execution ended at {}{left}",
+            execute::step_name(execution.step)
+        );
+        r.journal.unfinished.push(line.clone());
+        notes.push(line);
+        let clone = sync::clone_path(&r.config, repo);
+        if let Err(error) =
+            execute::discard(&clone, &execution.worktree, &execute::branch(&now.issue))
+        {
+            notes.push(format!("{shown}: the worktree was left: {error}"));
+        }
+    }
+    Ok(notes)
 }
 
 /// Launches the worker over every issue staged in `session`, then once more

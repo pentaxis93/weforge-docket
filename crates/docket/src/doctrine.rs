@@ -26,3 +26,8 @@ pub const SHIP: &str = include_str!("../../../skills/ship.md");
 /// The prompt of a ship worker that rebases its patch onto a moved target:
 /// the ship prompt, then the rebase.
 pub const SHIP_REBASE: &str = include_str!("../../../skills/ship-rebase.md");
+
+/// The prompt of a ship worker whose patch's latest revision already carries
+/// a review by the loop's key that does not count: the ship prompt, then a new
+/// revision to review.
+pub const SHIP_AGAIN: &str = include_str!("../../../skills/ship-again.md");

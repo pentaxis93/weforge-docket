@@ -5,13 +5,13 @@
 //! issue with no record gets one for Triage.
 
 use super::answers::{self, Answer, Decision};
-use super::{Run, clock, revisit, sync};
+use super::{Run, clock, execute, revisit, sync};
 use crate::config::Repository;
 use crate::error::{Error, Result};
 use crate::forge::IssueState;
 use crate::ledger::records::{
     Escalation, EscalationStatus, FORMAT_VERSION, Invalidation, Outcome, PriorOutcome,
-    RecordStatus, Stage, TriageRecord, WriteKind,
+    RecordStatus, Stage, Step, TriageRecord, WriteKind,
 };
 use crate::tools::bound;
 use time::OffsetDateTime;
@@ -291,8 +291,9 @@ fn reconcile_records(
             match revisit::met(revisit, r, r.date) {
                 Ok(true) => {
                     undo(&mut record, Invalidation::RevisitMet);
+                    let rewound = rewind(r, repository, &mut record);
                     r.ledger.write_triage(&record)?;
-                    let due = format!("{name} {shown}: {condition} holds; back to triage");
+                    let due = format!("{name} {shown}: {condition} holds; back to triage{rewound}");
                     notes.push(due.clone());
                     r.journal.due_deferrals.push(due);
                 }
@@ -330,9 +331,10 @@ fn reconcile_records(
                 &mut record,
                 Invalidation::OtherIdentity { op: op.id.clone() },
             );
+            let rewound = rewind(r, repository, &mut record);
             r.ledger.write_triage(&record)?;
             notes.push(format!(
-                "{name} {shown}: changed by {author}; back to triage"
+                "{name} {shown}: changed by {author}; back to triage{rewound}"
             ));
         }
     }
@@ -355,6 +357,49 @@ fn undo(record: &mut TriageRecord, cause: Invalidation) {
         });
     }
     record.status = RecordStatus::Untriaged;
+}
+
+/// Takes back what an execution still under way did under the judgment just
+/// undone, so none of it carries across to the next: no review counts, and an
+/// execution past the review returns to it. A merge of the reviewed head that
+/// already stands goes on to its closing write. Returns the note's ending
+/// saying what was done, empty when there was no execution to take back.
+fn rewind(r: &Run, repository: &Repository, record: &mut TriageRecord) -> String {
+    let Some(execution) = record.execution.as_ref().filter(|e| e.step.is_live()) else {
+        return String::new();
+    };
+    if let Some(patch) = execution.patch.clone()
+        && execution.reviewed_revision.is_some()
+    {
+        let merged = r
+            .rad
+            .patch(&repository.rid, &patch)
+            .ok()
+            .and_then(|state| execute::merged_as_reviewed(record, &state).ok().flatten());
+        if let Some(commit) = merged
+            && let Some(execution) = record.execution.as_mut()
+        {
+            execution.merged_commit = Some(commit.clone());
+            execution.step = Step::Resolve;
+            return format!(
+                "; patch {patch} is already merged as {commit}, so its closing write goes on"
+            );
+        }
+    }
+    let Some(execution) = record.execution.as_mut() else {
+        return String::new();
+    };
+    execution.reviewed_revision = None;
+    execution.ship_launch = None;
+    if matches!(execution.step, Step::Checks | Step::Merge) {
+        execution.step = Step::Ship;
+    }
+    match &execution.patch {
+        Some(patch) => {
+            format!("; no review of patch {patch} counts until the review is made again")
+        }
+        None => String::new(),
+    }
 }
 
 /// Gives each open issue of `repository` with no record an untriaged one,

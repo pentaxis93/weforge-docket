@@ -13,8 +13,8 @@ use crate::forge::{IssueState, Limits, Rad};
 use crate::json;
 use crate::ledger::Ledger;
 use crate::ledger::records::{
-    Escalation, EscalationStatus, FORMAT_VERSION, FollowUp, Outcome, RecordStatus, Revisit,
-    TriageRecord, WriteKind,
+    Escalation, EscalationStatus, Execution, FORMAT_VERSION, FollowUp, Outcome, RecordStatus,
+    Revisit, Step, TriageRecord, WriteKind,
 };
 use args::{FileEscalation, FileTriage, RecordOutcome, ResolveIssue, TriageOutcome, WorkResult};
 use protocol::{CallResult, Handler, Tool};
@@ -265,6 +265,8 @@ pub fn file_triage(s: &mut Server, args: FileTriage) -> std::result::Result<Stri
         .triage(&rid, &args.issue)?
         .ok_or_else(|| vec![format!("issue {} has no record in the ledger", args.issue)])?;
     let mut raised = None;
+    let mut execution = existing.execution;
+    let left = end_execution(&mut execution, &args.outcome);
     let outcome = match args.outcome {
         TriageOutcome::Routine { acceptance } => Outcome::Routine { acceptance },
         TriageOutcome::Clarify { question } => Outcome::Clarify { question },
@@ -282,7 +284,7 @@ pub fn file_triage(s: &mut Server, args: FileTriage) -> std::result::Result<Stri
             let id = raise(
                 s,
                 Some(args.issue.clone()),
-                None,
+                left,
                 decision.clone(),
                 options.clone(),
                 args.evidence.clone(),
@@ -307,7 +309,7 @@ pub fn file_triage(s: &mut Server, args: FileTriage) -> std::result::Result<Stri
         evidence: args.evidence,
         prior: existing.prior,
         writes: existing.writes,
-        execution: existing.execution,
+        execution,
         follow_ups: existing.follow_ups,
         status: RecordStatus::Open,
         standing_listed: None,
@@ -329,6 +331,20 @@ pub fn file_triage(s: &mut Server, args: FileTriage) -> std::result::Result<Stri
         Some(id) => format!("filed {shown} and raised {id}"),
         None => format!("filed {shown}"),
     })
+}
+
+/// Ends an execution still under way when `outcome` is not routine, and
+/// returns the patch it leaves open, which an escalation names.
+fn end_execution(execution: &mut Option<Execution>, outcome: &TriageOutcome) -> Option<String> {
+    match execution.as_mut() {
+        Some(execution)
+            if execution.step.is_live() && !matches!(outcome, TriageOutcome::Routine { .. }) =>
+        {
+            execution.step = Step::Ended;
+            execution.patch.clone()
+        }
+        _ => None,
+    }
 }
 
 /// Raises an escalation that is not the triage of one issue.
