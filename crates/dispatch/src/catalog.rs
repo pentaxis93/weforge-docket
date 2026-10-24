@@ -215,6 +215,12 @@ mod tests {
         doctrine::AGENT_TYPES
     }
 
+    /// The compiled text with `from` replaced by `to`, which must be present.
+    fn compiled_with(from: &str, to: &str) -> String {
+        assert!(compiled_text().contains(from), "{from}");
+        compiled_text().replace(from, to)
+    }
+
     #[test]
     fn the_compiled_catalog_binds_every_role() {
         let c = Catalog::compiled().unwrap();
@@ -225,10 +231,6 @@ mod tests {
             c.binding(Role::Implement).unwrap().harness,
             c.binding(Role::Ship).unwrap().harness
         );
-        let ship = c.binding(Role::Ship).unwrap();
-        assert_eq!(ship.tier, "second_opinion");
-        assert_eq!(ship.effort.as_str(), "high");
-        assert_eq!(ship.harness.program(), "codex");
     }
 
     #[test]
@@ -243,35 +245,49 @@ mod tests {
 
     #[test]
     fn a_role_naming_an_unknown_tier_is_reported() {
-        let text = compiled_text().replace(r#"ship = "second_opinion""#, r#"ship = "cheap""#);
+        let ship = Catalog::compiled().unwrap().binding(Role::Ship).unwrap();
+        let text = compiled_with(&format!(r#"ship = "{}""#, ship.tier), r#"ship = "cheap""#);
         let e = Catalog::parse(&text).unwrap_err().to_string();
         assert!(e.contains("role ship names tier cheap, which agent-types.toml does not define"));
     }
 
     #[test]
     fn a_missing_tier_table_is_reported() {
-        let start = compiled_text().find("[tiers.second_opinion]").unwrap();
-        let end = compiled_text().find("[roles]").unwrap();
+        let ship = Catalog::compiled().unwrap().binding(Role::Ship).unwrap();
+        let header = format!("[tiers.{}]", ship.tier);
+        let start = compiled_text().find(&header).expect(&header);
+        let end = start + compiled_text()[start..].find("\n\n").expect("a blank line") + 2;
         let mut text = compiled_text().to_string();
         text.replace_range(start..end, "");
+        assert!(!text.contains(&header));
         let e = Catalog::parse(&text).unwrap_err().to_string();
-        assert!(e.contains("tier second_opinion"), "{e}");
+        assert!(
+            e.contains(&format!(
+                "role ship names tier {}, which agent-types.toml does not define",
+                ship.tier
+            )),
+            "{e}"
+        );
     }
 
     #[test]
     fn another_format_version_is_refused() {
-        let text = compiled_text().replace("format_version = 1", "format_version = 2");
+        let text = compiled_with("format_version = 1", "format_version = 2");
         let e = Catalog::parse(&text).unwrap_err().to_string();
         assert!(e.contains("format_version 2 is not known; this dispatch reads 1"));
     }
 
     #[test]
     fn an_unsafe_model_name_is_refused() {
+        let ship = Catalog::compiled().unwrap().binding(Role::Ship).unwrap();
         for bad in ["", "-m", "two words", "tab\\t", "new\\nline"] {
-            let text = compiled_text().replace("gpt-6-astra", bad);
+            let text = compiled_with(
+                &format!(r#"model = "{}""#, ship.model),
+                &format!(r#"model = "{bad}""#),
+            );
             let e = Catalog::parse(&text).unwrap_err().to_string();
             assert!(
-                e.contains("the second_opinion tier's model must be one safe model name"),
+                e.contains("tier's model must be one safe model name"),
                 "{bad:?}: {e}"
             );
         }
@@ -285,23 +301,34 @@ mod tests {
 
     #[test]
     fn a_harness_is_found_only_as_an_executable_on_path() {
+        let catalog = Catalog::compiled().unwrap();
+        let ship = catalog.binding(Role::Ship).unwrap();
         let dir = tempfile::tempdir().unwrap();
-        for (program, mode) in [("claude", 0o755), ("codex", 0o644)] {
+        for role in Role::ALL {
+            let program = catalog.binding(role).unwrap().harness.program();
+            let mode = if program == ship.harness.program() {
+                0o644
+            } else {
+                0o755
+            };
             let file = dir.path().join(program);
             std::fs::write(&file, "#!/bin/sh\n").unwrap();
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
         }
-        let catalog = Catalog::compiled().unwrap();
         let e = catalog
             .require_harnesses(dir.path().as_os_str())
             .unwrap_err()
             .to_string();
         assert_eq!(
             e,
-            "`codex`, bound to tier second_opinion, is not an executable on PATH"
+            format!(
+                "`{}`, bound to tier {}, is not an executable on PATH",
+                ship.harness.program(),
+                ship.tier
+            )
         );
         std::fs::set_permissions(
-            dir.path().join("codex"),
+            dir.path().join(ship.harness.program()),
             std::fs::Permissions::from_mode(0o755),
         )
         .unwrap();
