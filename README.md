@@ -4,11 +4,12 @@ Radicle repository `rad:z4De6Hp2tRvKbzFq85uyybQucNnii`.
 
 Issues filed in a Radicle repository tend to sit. `docket` is the nightly loop
 that follows `weforge`'s open issues so that none does: each night it reads
-every open issue and gives it a definite outcome. A routine issue, one that adds
-no dependency, changes no interface and moves no structure, is implemented as a
-patch, reviewed by a second model, checked, merged and marked solved with nobody
-in the path. Every other issue is clarified, routed to the repository that owns
-it, deferred until a stated condition holds, or escalated to the operator.
+every open issue that is not a sub-issue of a change homed elsewhere and gives
+it a definite outcome. A routine issue, one that adds no dependency, changes no
+interface and moves no structure, is implemented as a patch, reviewed by a second
+model, checked, merged and marked solved with nobody in the path. Every other
+issue it handles is clarified, routed to the repository that owns it, deferred
+until a stated condition holds, or escalated to the operator.
 
 The operator reads one morning briefing, a Markdown page in the loop's public
 ledger repository, `docket-ledger`, listing what merged, what needs an answer

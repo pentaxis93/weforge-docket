@@ -9,6 +9,9 @@ use std::fmt::Write;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+/// The label for a part worked from the home of a change.
+pub const SUB_ISSUE: &str = "sub-issue";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IssueState {
     Open,
@@ -39,6 +42,7 @@ pub struct Issue {
     pub id: String,
     pub title: String,
     pub state: IssueState,
+    pub labels: Vec<String>,
     /// The `did:key:` identifier that opened the issue.
     pub author: String,
     pub opened_at: OffsetDateTime,
@@ -51,6 +55,8 @@ pub struct Issue {
 struct RawIssue {
     title: String,
     state: RawState,
+    #[serde(default)]
+    labels: Vec<String>,
     thread: RawThread,
 }
 
@@ -82,6 +88,12 @@ struct RawEdit {
 }
 
 impl Issue {
+    /// Whether this issue is a part worked from the home of a change.
+    #[must_use]
+    pub fn is_sub_issue(&self) -> bool {
+        self.labels.iter().any(|label| label == SUB_ISSUE)
+    }
+
     /// Parses the output of `rad cob show --type xyz.radicle.issue --object <id>`.
     /// The comment that replies to nothing is the issue's description; the
     /// others are its comments, ordered by when they were written.
@@ -120,6 +132,7 @@ impl Issue {
             id: id.to_string(),
             title: raw.title,
             state,
+            labels: raw.labels,
             author: did(&description.author),
             opened_at: timestamp(opened)?,
             body: description.body,
@@ -249,5 +262,43 @@ impl IssueHistory {
     #[must_use]
     pub fn other_identity_since(&self, head: &str, me: &str) -> Option<&Op> {
         self.ops_since(head).iter().find(|op| op.author != me)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn shown_with(labels: &str) -> String {
+        let extra = if labels.is_empty() {
+            String::new()
+        } else {
+            format!("{labels},")
+        };
+        format!(
+            r#"{{
+            "title": "An issue",
+            "state": {{"status": "open"}},
+            {extra}
+            "thread": {{"comments": {{"a1": {{
+                "author": "z6MkAuthor", "body": "The issue.",
+                "edits": [{{"timestamp": 1790000000}}]
+            }}}}}}
+        }}"#
+        )
+    }
+
+    #[test]
+    fn an_issue_carries_its_labels() {
+        let issue = Issue::parse("a1", &shown_with(r#""labels": ["sub-issue", "docs"]"#)).unwrap();
+        assert_eq!(issue.labels, vec!["sub-issue", "docs"]);
+        assert!(issue.is_sub_issue());
+    }
+
+    #[test]
+    fn an_issue_shown_without_labels_has_none() {
+        let issue = Issue::parse("a1", &shown_with("")).unwrap();
+        assert!(issue.labels.is_empty());
+        assert!(!issue.is_sub_issue());
     }
 }

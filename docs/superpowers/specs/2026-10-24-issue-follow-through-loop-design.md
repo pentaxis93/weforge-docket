@@ -31,7 +31,8 @@ issues are routine, and routing the rest well.
 ## Goals
 
 - Every open issue in a served repository has a current triage record within
-  one run of being filed or changed.
+  one run of being filed or changed, unless it is labelled `sub-issue`, which
+  marks a part worked from its home.
 - A routine issue is resolved end to end by the loop, with the reasoning for
   the change laid out where repository history already keeps reasoning, so a
   wrong call can be reversed by one patch and learned from.

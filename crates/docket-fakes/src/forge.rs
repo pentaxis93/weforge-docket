@@ -436,6 +436,7 @@ impl Forge {
     /// The issue as `rad cob show` prints it.
     pub fn issue_view(&self, rid: &str, issue: &str) -> Result<Value> {
         let mut title = Value::Null;
+        let mut labels = json!([]);
         let mut comments = Map::new();
         let mut timeline = Vec::new();
         for op in self.issue_ops(rid, issue)? {
@@ -444,6 +445,7 @@ impl Forge {
             for action in op["actions"].as_array().into_iter().flatten() {
                 match action["type"].as_str() {
                     Some("edit") => title = action["title"].clone(),
+                    Some("label") => labels = action["labels"].clone(),
                     Some("comment") => {
                         let mut comment = Map::new();
                         comment.insert("author".into(), json!(author));
@@ -489,7 +491,7 @@ impl Forge {
             "assignees": [],
             "title": title,
             "state": self.issue_state(rid, issue)?,
-            "labels": [],
+            "labels": labels,
             "thread": {"comments": comments, "timeline": timeline},
         }))
     }

@@ -703,3 +703,51 @@ fn the_worker_cannot_run_rad_issue() {
         Some(Outcome::Defer { .. })
     ));
 }
+
+#[test]
+fn an_untriaged_record_whose_issue_is_labelled_sub_issue_is_not_triaged() {
+    let s = setup();
+    let issue = s.issue_by(OPERATOR_DID, 1);
+    let before = s.stub(&issue);
+    s.ledger.write_triage(&before).unwrap();
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": ["sub-issue"]})],
+    );
+    s.world.plan(json!({"triage": [[], []]}));
+    let today = s.today();
+    let output = s.world.run(&day(today));
+    assert!(s.launches().is_empty());
+    assert_eq!(s.record(&issue), before);
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+}
+
+#[test]
+fn a_sub_issue_with_a_current_route_is_left_to_its_home() {
+    let s = setup();
+    let issue = s.issue_by(OPERATOR_DID, 1);
+    s.other_repository();
+    let mut before = s.stub(&issue);
+    before.status = RecordStatus::Open;
+    before.outcome = Some(Outcome::Route {
+        destination: OTHER_RID.to_string(),
+        title: "Another change".to_string(),
+        description: "It belongs elsewhere.".to_string(),
+    });
+    s.ledger.write_triage(&before).unwrap();
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        DID,
+        &[json!({"type": "label", "labels": ["sub-issue"]})],
+    );
+    s.run(s.today(), 0);
+    assert_eq!(s.record(&issue), before);
+    assert_eq!(
+        s.rad.issue(WEFORGE_RID, &issue).unwrap().state,
+        IssueState::Open
+    );
+    assert!(s.rad.issue_ids(OTHER_RID).unwrap().is_empty());
+}

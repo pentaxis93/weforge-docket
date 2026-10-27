@@ -1576,3 +1576,153 @@ fn a_follow_up_opened_without_a_recorded_id_is_not_opened_again() {
     assert_eq!(record.follow_ups[0].opened_as.as_ref(), Some(opened));
     assert_eq!(s.execution_step(&issue), Step::Done);
 }
+
+/// A routine judgment from the preceding day, before any implementation.
+fn routine_record(s: &Setup, issue: &str) -> TriageRecord {
+    let shown = s.rad.issue(WEFORGE_RID, issue).expect("the issue reads");
+    TriageRecord {
+        format_version: FORMAT_VERSION,
+        rid: WEFORGE_RID.to_string(),
+        issue: issue.to_string(),
+        title: shown.title,
+        author: shown.author,
+        judged_at: time::OffsetDateTime::now_utc() - Duration::days(1),
+        history_head: s
+            .rad
+            .issue_history(WEFORGE_RID, issue)
+            .expect("the history reads")
+            .head()
+            .to_string(),
+        outcome: Some(Outcome::Routine {
+            acceptance: "The README names the loop.".to_string(),
+        }),
+        evidence: "Read the issue.".to_string(),
+        prior: Vec::new(),
+        writes: Vec::new(),
+        execution: None,
+        follow_ups: Vec::new(),
+        status: RecordStatus::Open,
+        standing_listed: None,
+    }
+}
+
+#[test]
+fn a_routine_record_whose_issue_is_now_labelled_sub_issue_is_not_executed() {
+    let s = setup();
+    let issue = s.issue(1);
+    let today = s.today();
+    let before = routine_record(&s, &issue);
+    s.ledger.write_triage(&before).unwrap();
+    assert!(matches!(before.outcome, Some(Outcome::Routine { .. })));
+    assert_eq!(before.execution, None);
+    let op = s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": ["sub-issue"]})],
+    );
+    s.world.plan(json!({"triage": [triage_routine(&[&issue])],
+        "implement": [implement(&issue, "docs/loop.md")], "ship": [accept(&issue)]}));
+    let tomorrow = today + Duration::days(1);
+    let output = s.world.run(&day(tomorrow));
+    assert!(s.journal(tomorrow).launches.is_empty());
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let mut expected = before.clone();
+    expected.outcome = None;
+    expected.status = RecordStatus::Untriaged;
+    expected.prior.push(docket::ledger::records::PriorOutcome {
+        judged_at: before.judged_at,
+        outcome: before.outcome.unwrap(),
+        invalidated_by: Invalidation::OtherIdentity { op },
+    });
+    assert_eq!(s.record(&issue), expected);
+
+    // A label removal is a new outside operation and releases the record.
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": []})],
+    );
+    let released = tomorrow + Duration::days(1);
+    s.world.plan(json!({"triage": [[{
+        "call": "file_triage", "arguments": {"issue": issue,
+            "outcome": {"kind": "defer", "reason": "Wait for the release.",
+                "revisit": {"type": "after", "date": day(released + Duration::days(30))}},
+            "evidence": "Read the released issue again."}
+    }]]}));
+    s.run(released, 0);
+    let after = s.record(&issue);
+    assert!(matches!(after.outcome, Some(Outcome::Defer { .. })));
+    assert_eq!(after.status, RecordStatus::Open);
+    assert_eq!(after.prior, expected.prior);
+    assert_eq!(
+        after.history_head,
+        s.rad.issue_history(WEFORGE_RID, &issue).unwrap().head()
+    );
+    assert_eq!(
+        s.journal(released)
+            .launches
+            .iter()
+            .map(|l| l.role.as_str())
+            .collect::<Vec<_>>(),
+        vec!["triage"]
+    );
+}
+
+#[test]
+fn a_sub_issue_label_added_by_the_loop_blocks_execution_until_another_identity_removes_it() {
+    let s = setup();
+    let issue = s.issue(1);
+    let today = s.today();
+    let before = routine_record(&s, &issue);
+    s.ledger.write_triage(&before).unwrap();
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        DID,
+        &[json!({"type": "label", "labels": ["sub-issue"]})],
+    );
+    s.world
+        .plan(json!({"implement": [implement(&issue, "docs/loop.md")], "ship": [accept(&issue)]}));
+    let tomorrow = today + Duration::days(1);
+    let output = s.world.run(&day(tomorrow));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(s.journal(tomorrow).launches.is_empty());
+    assert_eq!(s.record(&issue), before);
+
+    let removed = s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": []})],
+    );
+    let released = tomorrow + Duration::days(1);
+    s.world.plan(json!({"triage": [[{
+        "call": "file_triage", "arguments": {"issue": issue,
+            "outcome": {"kind": "defer", "reason": "Wait for the release.",
+                "revisit": {"type": "after", "date": day(released + Duration::days(30))}},
+            "evidence": "Read the released issue again."}
+    }]]}));
+    s.run(released, 0);
+    let after = s.record(&issue);
+    assert!(matches!(after.outcome, Some(Outcome::Defer { .. })));
+    assert_eq!(after.prior.len(), 1);
+    assert_eq!(after.prior[0].outcome, before.outcome.unwrap());
+    assert_eq!(
+        after.prior[0].invalidated_by,
+        Invalidation::OtherIdentity { op: removed }
+    );
+    assert_eq!(
+        after.history_head,
+        s.rad.issue_history(WEFORGE_RID, &issue).unwrap().head()
+    );
+    assert_eq!(
+        s.journal(released)
+            .launches
+            .iter()
+            .map(|l| l.role.as_str())
+            .collect::<Vec<_>>(),
+        vec!["triage"]
+    );
+}

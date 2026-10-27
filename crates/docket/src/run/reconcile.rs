@@ -426,9 +426,10 @@ fn record_new_issues(
     notes: &mut Vec<String>,
 ) -> Result<()> {
     let rid = &repository.rid;
+    let sub_issues = sync::noted_sub_issues(&r.journal, &repository.name).unwrap_or_default();
     let mut added = 0;
     for id in open {
-        if r.ledger.triage(rid, id)?.is_some() {
+        if sub_issues.contains(id) || r.ledger.triage(rid, id)?.is_some() {
             continue;
         }
         let read = r

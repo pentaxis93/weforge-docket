@@ -51,8 +51,9 @@ fn triage_repository(r: &mut Run, repo: &Repository, notes: &mut Vec<String>) ->
     let mut issues = Vec::new();
     let mut histories = Vec::new();
     let mut records = Vec::new();
+    let sub_issues = sync::noted_sub_issues(&r.journal, name).unwrap_or_default();
     for record in r.ledger.triages(&repo.rid)? {
-        if record.status != RecordStatus::Untriaged {
+        if record.status != RecordStatus::Untriaged || sub_issues.contains(&record.issue) {
             continue;
         }
         let read = r
@@ -451,8 +452,9 @@ fn repair_prompt(first: &str, session: &Path, unfiled: &[String]) -> String {
 pub fn apply_writes(r: &mut Run, repo: &Repository) -> Result<Vec<String>> {
     let mut notes = Vec::new();
     let mut weforge: Option<Vec<String>> = None;
+    let sub_issues = sync::noted_sub_issues(&r.journal, &repo.name).unwrap_or_default();
     for record in r.ledger.triages(&repo.rid)? {
-        if record.status != RecordStatus::Open {
+        if record.status != RecordStatus::Open || sub_issues.contains(&record.issue) {
             continue;
         }
         let made = match &record.outcome {

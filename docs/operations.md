@@ -1,12 +1,21 @@
 # Operating docket
 
 `docket` is the nightly issue loop's binary. Once a night it reads the open
-issues of the repositories it serves, judges each as routine, clarify, route,
-defer or escalate, carries the routine ones through implementation, review and
-merge, and writes a morning briefing. This guide is for the operator who
-deploys it, reads its briefing, answers its escalations and corrects its
-mistakes. [The design](superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
+issues of the repositories it serves, sets aside sub-issues, judges the rest as
+routine, clarify, route, defer or escalate, carries the routine ones through
+implementation, review and merge, and writes a morning briefing. This guide is
+for the operator who deploys it, reads its briefing, answers its escalations and
+corrects its mistakes. [The design](superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
 explains why the loop works as it does.
+
+An issue labelled `sub-issue` is part of a change homed in another repository
+and worked from that home. The loop skips it, neither triaging nor implementing
+it, and lists it by ID in the Sync notes of `runs/<date>.json` in the ledger:
+`<name>: sub-issues <id> <id>…`, or `<name>: no sub-issues` when there are none.
+It stays in the open issue list; an existing record is kept and another
+identity's operations invalidate its judgment as usual. Removing the label
+returns it to the loop at the next run: a new issue gets a record, and an
+existing one awaits fresh triage when its prior judgment was invalidated.
 
 The operator has three jobs, each described below:
 
@@ -295,8 +304,10 @@ to report says `None.`:
    served model.
 5. **Audit sample**: completions to glance at, whatever the night looked like.
 6. **Measurements**: one line of counts, among them the issues older than
-   fourteen days with no current triage (the loop is working when that stays at
-   zero), the open escalations and their age, and the wrong-call rate.
+   fourteen days with no current triage, the open escalations and their age,
+   and the wrong-call rate. Open issue counts and age measurements include
+   sub-issues, so a skipped sub-issue can contribute to the count without
+   current triage; check the run journal's Sync notes for its ID.
 
 A quiet night still produces a short briefing with the counts and the standing
 items. A run that stops before its briefing, by a signal, a crash or a failure

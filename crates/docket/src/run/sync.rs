@@ -31,12 +31,18 @@ pub fn run(r: &mut Run) -> Result<()> {
         r.guards.arm(&clone)?;
         fetch_remote(r, &clone)?;
         let mut open = Vec::new();
+        let mut sub_issues = Vec::new();
         for id in r.rad.issue_ids(&repository.rid)? {
-            if r.rad.issue(&repository.rid, &id)?.state == IssueState::Open {
+            let issue = r.rad.issue(&repository.rid, &id)?;
+            if issue.state == IssueState::Open {
+                if issue.is_sub_issue() {
+                    sub_issues.push(id.clone());
+                }
                 open.push(id);
             }
         }
         notes.push(open_note(&repository.name, &open));
+        notes.push(sub_issue_note(&repository.name, &sub_issues));
     }
     r.rad.sync_fetch(&r.ledger_git.rid()?)?;
     r.ledger_git.fetch()?;
@@ -73,6 +79,35 @@ pub fn noted_open_issues(journal: &RunJournal, name: &str) -> Option<Vec<String>
     let listing = format!("{name}: open issues ");
     sync.notes.iter().find_map(|note| {
         if *note == open_note(name, &[]) {
+            Some(Vec::new())
+        } else {
+            let ids = note.strip_prefix(&listing)?;
+            Some(ids.split_whitespace().map(str::to_string).collect())
+        }
+    })
+}
+
+/// The note that lists parts worked from their home, while the open list
+/// continues to include them for reconciliation and open issue counts.
+fn sub_issue_note(name: &str, ids: &[String]) -> String {
+    if ids.is_empty() {
+        format!("{name}: no sub-issues")
+    } else {
+        format!("{name}: sub-issues {}", ids.join(" "))
+    }
+}
+
+/// The sub-issues of the repository named `name` as this run's Sync stage
+/// listed them; `None` when it did not list sub-issues for that repository.
+#[must_use]
+pub fn noted_sub_issues(journal: &RunJournal, name: &str) -> Option<Vec<String>> {
+    let sync = journal
+        .stages
+        .iter()
+        .find(|done| done.stage == Stage::Sync)?;
+    let listing = format!("{name}: sub-issues ");
+    sync.notes.iter().find_map(|note| {
+        if *note == sub_issue_note(name, &[]) {
             Some(Vec::new())
         } else {
             let ids = note.strip_prefix(&listing)?;
@@ -151,6 +186,29 @@ mod tests {
         assert_eq!(noted_open_issues(&noted, "other"), None);
         assert_eq!(
             noted_open_issues(&journal(&["failed: no network".to_string()]), "weforge"),
+            None
+        );
+    }
+
+    #[test]
+    fn the_sub_issues_noted_for_a_repository_read_back() {
+        let noted = journal(&[
+            "weforge: open issues a1 b2 c3".to_string(),
+            "weforge: sub-issues a1 b2".to_string(),
+            "weforge-x: no sub-issues".to_string(),
+        ]);
+        assert_eq!(
+            noted_sub_issues(&noted, "weforge"),
+            Some(vec!["a1".to_string(), "b2".to_string()])
+        );
+        assert_eq!(noted_sub_issues(&noted, "weforge-x"), Some(Vec::new()));
+        assert_eq!(noted_sub_issues(&noted, "other"), None);
+        assert_eq!(
+            noted_sub_issues(&journal(&["failed: no network".to_string()]), "weforge"),
+            None
+        );
+        assert_eq!(
+            noted_sub_issues(&journal(&[open_note("weforge", &[])]), "weforge"),
             None
         );
     }

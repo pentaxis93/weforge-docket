@@ -100,7 +100,11 @@ fn choose(r: &Run, late: bool) -> Result<(Vec<(Repository, TriageRecord)>, usize
     let mut resuming = Vec::new();
     let mut fresh = Vec::new();
     for repo in &r.config.repositories {
+        let sub_issues = sync::noted_sub_issues(&r.journal, &repo.name).unwrap_or_default();
         for record in r.ledger.triages(&repo.rid)? {
+            if sub_issues.contains(&record.issue) {
+                continue;
+            }
             let routine = record.status == RecordStatus::Open
                 && matches!(record.outcome, Some(Outcome::Routine { .. }));
             match record.execution.as_ref().map(|execution| execution.step) {

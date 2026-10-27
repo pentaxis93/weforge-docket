@@ -1136,3 +1136,68 @@ fn release_deferrals_on_a_clone_without_tags_are_noticed_once() {
     assert_eq!(s.record(&first).status, RecordStatus::Open);
     assert_eq!(s.record(&second).status, RecordStatus::Open);
 }
+
+#[test]
+fn an_issue_labelled_sub_issue_gets_no_record_and_is_noted() {
+    let s = setup();
+    let issue = s.issue(1);
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": ["sub-issue"]})],
+    );
+    let today = s.today();
+    // A misplaced record must not disappear behind a failed triage launch.
+    s.world.plan(json!({"triage": [[], []]}));
+    let output = s.world.run(&day(today));
+    assert!(s.ledger.triage(WEFORGE_RID, &issue).unwrap().is_none());
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    let journal = s.journal(today);
+    let sync = journal
+        .stages
+        .iter()
+        .find(|stage| stage.stage == Stage::Sync)
+        .unwrap();
+    assert!(sync.notes.contains(&format!("weforge: sub-issues {issue}")));
+    assert_eq!(
+        docket::run::sync::noted_open_issues(&journal, "weforge"),
+        Some(vec![issue])
+    );
+}
+
+#[test]
+fn an_issue_whose_sub_issue_label_was_removed_gets_a_record_on_the_next_run() {
+    let s = setup();
+    let issue = s.issue(1);
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": ["sub-issue"]})],
+    );
+    let today = s.today();
+    s.world.plan(json!({"triage": [[], []]}));
+    let output = s.world.run(&day(today));
+    assert_eq!(output.status.code(), Some(0), "{}", text(&output.stderr));
+    assert!(s.ledger.triage(WEFORGE_RID, &issue).unwrap().is_none());
+    s.world.forge.append_op(
+        WEFORGE_RID,
+        &issue,
+        OPERATOR_DID,
+        &[json!({"type": "label", "labels": []})],
+    );
+    let tomorrow = today + Duration::days(1);
+    s.run_leaving_untriaged(tomorrow);
+    let record = s.record(&issue);
+    assert_eq!(record.status, RecordStatus::Untriaged);
+    assert_eq!(record.outcome, None);
+    assert_eq!(record.history_head, s.head(&issue));
+    let journal = s.journal(tomorrow);
+    let sync = journal
+        .stages
+        .iter()
+        .find(|stage| stage.stage == Stage::Sync)
+        .unwrap();
+    assert!(sync.notes.contains(&"weforge: no sub-issues".to_string()));
+}
