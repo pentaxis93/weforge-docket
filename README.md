@@ -27,6 +27,16 @@ guide](docs/operations.md) covers deploying it, reading the briefing and
 answering it. [The design](docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
 explains why the loop works as it does.
 
+## Contributing
+
+The decisions that bind more than one WeForge repository, this one included,
+are recorded in WeForge Commons, a public Radicle repository
+(`rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY`): clone it with `rad clone
+rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY` or read it at
+<https://weforge.build/nodes/seed.weforge.build/rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY>.
+Anyone may propose a decision, or a change to one, there by opening an issue or
+a patch.
+
 ## Layout
 
 - `crates/docket`: the binary. Its modules mirror the cycle: `run/` holds the

@@ -8,7 +8,7 @@ Radicle repository `docket-ledger` and renders the morning briefing. The
 governs what it does. [docs/operations.md](docs/operations.md) covers running
 the works: deploying it, reading its briefing, answering its escalations.
 
-Decisions that bind more than one WeForge repository are recorded in weforge-ecosystem (`rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY`), a private repository; a change that touches such a decision cites the record there or proposes one.
+Decisions that bind more than one WeForge repository are recorded in weforge-commons (`rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY`), a public repository; a change that touches such a decision cites the record there or proposes one.
 
 Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
 `cargo test` from the repository root, with `CARGO_BUILD_JOBS=2` and a
