@@ -88,7 +88,7 @@ Settled by the operator in the design conversation:
 - **Stay small.** Reuse what Gazette provides where it comes out cleanly;
   add nothing speculative.
 - Execution details and records stay in repositories and coding-agent
-  workflows, not in the strategy outline.
+  workflows.
 
 Facts about the ground the design stands on:
 
@@ -124,9 +124,9 @@ Three were considered after dropping those that work against the intent.
 2. **A full Rust works in Gazette's image.** A binary owns the cycle, a
    write-once ledger, typed hand-overs, launch with one repair and one
    relaunch, and record-derived resume, lifting the generic parts out of
-   Gazette now. It puts judgment in code, where it does not belong, and it is
-   the Runtime extraction the outline says should wait for a second
-   consumer's design.
+   Gazette now. It puts judgment in code, where it does not belong, and
+   extracts the Runtime before a second consumer's design establishes what
+   it needs.
 3. **A small Rust works around the writes, judgment in skills.** The binary
    owns only what must be enforced: the clock and lock, the ledger, the
    briefing, and a tool server that is a worker's only route to an issue or
@@ -135,9 +135,9 @@ Three were considered after dropping those that work against the intent.
 
 **Chosen: 3.** The v4 lesson is about writes. A write bound that lives in a
 prompt is a hope; one that lives in the only tool that can write is a fact.
-This is also the smallest Runtime consumer that can answer the outline's
-open question about what belongs in the Runtime, without extracting anything
-first. The operator chose it in conversation.
+This is also the smallest Runtime consumer that can establish what belongs
+in the Runtime, without extracting anything first. The operator chose it in
+conversation.
 
 ## The design
 
@@ -712,5 +712,4 @@ archives verified against their cards.
 Other inputs: the Vane brainstorm notes
 (`vane/docs/superpowers/specs/2026-10-18-vane-brainstorm.md`), Gazette's
 runtime (`weforge-gazette`, surveyed 2026-10-24), the weforge plugin's
-radicle and ship skills, the open-issue inventory above, and the strategy
-outline's issue-loop proposal.
+radicle and ship skills, and the open-issue inventory above.
