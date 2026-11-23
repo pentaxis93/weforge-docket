@@ -27,6 +27,16 @@ guide](docs/operations.md) covers deploying it, reading the briefing and
 answering it. [The design](docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
 explains why the loop works as it does.
 
+## Source
+
+This repository's source is on Radicle, at `rad:z4De6Hp2tRvKbzFq85uyybQucNnii`;
+read it at
+<https://weforge.build/nodes/seed.weforge.build/rad:z4De6Hp2tRvKbzFq85uyybQucNnii>.
+GitHub holds a read-only mirror of its main branch and tags at
+<https://github.com/pentaxis93/weforge-docket>. GitHub is not the forge this
+repository is developed with: it takes no issues or pull requests. Propose a
+change, or report a problem, with a patch or an issue on Radicle.
+
 ## Contributing
 
 The decisions that bind more than one WeForge repository, this one included,
