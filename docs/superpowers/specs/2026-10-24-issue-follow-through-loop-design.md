@@ -348,9 +348,9 @@ lateness costs nothing by design. See the open choices.
 ### 6. Autonomy limits: the routine line
 
 An issue is routine when **resolving it has none of the significance
-properties and is reversible by one patch.** Following Harmel-Law's criteria
-for architecturally significant decisions, inverted for an actor that has
-nobody to seek advice from inside its cycle, the change must:
+properties and is reversible by one patch.** Following the criteria for
+architecturally significant decisions (library record, 1), inverted for an
+actor that has nobody to seek advice from inside its cycle, the change must:
 
 - add, remove or upgrade no dependency;
 - change no interface a consumer relies on: the contracts, a command's
@@ -367,9 +367,9 @@ Anything meeting one criterion escalates. The size of the change and who
 filed the issue are not criteria; an accidental significant change is as
 significant as a deliberate one.
 
-Two checks sit outside the worker's judgment, following Nassery's point that
-an actor's own confidence never catches the class it is confidently wrong
-about:
+Two checks sit outside the worker's judgment, following the point that an
+actor's own confidence never catches the class it is confidently wrong about
+(library record, 2):
 
 - **Static routing on the change.** The works holds, per repository, a list
   of paths whose change always escalates: the contracts directory, every
@@ -676,38 +676,24 @@ plans or builds, and none waits on anyone's authority. Most important first.
 
 ## Sources read for this design
 
-From the reference library, each section read in full at the member cited;
-archives verified against their cards.
+The need: what published practice says about the limits of an autonomous
+actor's decisions, the criteria for a routine change, and the checks outside
+the actor's judgment. The library was read, each section in full at the member
+cited, with the archives verified against their cards; the passages cited are
+kept privately in
+`pentaxis93-library: citations/weforge-docket/2026-10-24-issue-follow-through-loop-design.md`.
+The record lists no corrections to the catalogue.
 
-- *Facilitating Software Architecture*, Andrew Harmel-Law, 9781098151867,
-  `facilitatingsoftwarearchitecture.epub` (sha256 `17614a485de9375f`):
-  `OEBPS/ch02.html#ch02_architecturally_significant_decisions_1728359992982658`
-  "Architecturally Significant Decisions" and `#id35` "What Makes an
-  Architectural Decision Significant?"; `OEBPS/ch04.html#ch04_the_architecture_advice_process_one_rule_two_adv_1728363027178156`;
-  `OEBPS/ch07.html#ch07_teams_are_not_obligated_to_decide_1728359588780258`.
-  Source of the five significance criteria and the point that a pipeline
-  check can make an accidental decision non-significant.
-- *The Software Architect Elevator*, Gregor Hohpe, 978-1-492-07754-1,
-  `softwarearchitectelevator.epub` (sha256 `5033c5d7aa5d74b4`):
-  `OEBPS/ch27.html#ControlIsAnIllusion` whole chapter;
-  `OEBPS/ch13.html#idm46778098395128` "Automation Is Not a One-Way Street".
-  Source for feedback over approval and the outer loop that watches the
-  inner one.
-- *AI Model Evaluation*, Leemay Nassery, 9781633435674 (MEAP v5),
-  `AI_Model_Evaluation_v5_MEAP.epub` (sha256 `81be735750443d43`):
-  `OEBPS/Text/chapter-10.html#p212` through `#p265`, "Escalation,
-  abstention, and tiered judging". Source for static routing on the input's
-  properties and the blind audit of confident verdicts.
-- *Agentic AI for DevOps Engineers*, Trevoir Williams, 978-1-80808-357-0,
-  `agenticaifordevopsengineers.epub` (sha256 `eb34fc17313f40ac`):
-  `EPUB/Chapter_5.xhtml#h2_126`, `#h1_132`, `#h2_133`;
-  `EPUB/Chapter_8.xhtml#h1_188`. Read as the convention this design departs
-  from: the author keeps merge behind approval, and promotes autonomy on
-  measured acceptance and override rates, which informs question 10.
-- *"Looks Good to Me"*, Adrienne Braganza, 9781633438125,
-  `Looks_Good_to_Me.epub` (sha256 `29e3cec787c4ce39`):
-  `OEBPS/Text/chapter-3.html#sigil_toc_id_48` "What's our approval policy?".
-  Read as convention; describes no zero-approval policy.
+- The five significance criteria, and the point that a pipeline check can make
+  an accidental decision non-significant (library record, 1).
+- Static routing on the input's properties, and the blind audit of confident
+  verdicts (library record, 2).
+- Feedback over approval, and the outer loop that watches the inner one
+  (library record, 3).
+- A convention this design departs from: merge kept behind approval, with
+  autonomy promoted on measured acceptance and override rates, which informs
+  question 10 (library record, 4).
+- A reading that describes no zero-approval policy (library record, 5).
 
 Other inputs: the Vane brainstorm notes
 (`vane/docs/superpowers/specs/2026-10-18-vane-brainstorm.md`), Gazette's
