@@ -11,8 +11,10 @@ the works: deploying it, reading its briefing, answering its escalations.
 Decisions that bind more than one WeForge repository are recorded in weforge-commons (`rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY`), a public repository; a change that touches such a decision cites the record there or proposes one.
 
 Run `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings` and
-`cargo test` from the repository root, with `CARGO_BUILD_JOBS=2` and a
-`CARGO_TARGET_DIR` outside the worktree.
+`cargo test` from the repository root. On shared hosts, set
+`CARGO_BUILD_JOBS=2` to limit build concurrency. On sessions with a
+worktree quota, set `CARGO_TARGET_DIR` outside the worktree so Cargo's
+build artifacts do not consume that quota.
 Deliver Radicle patches to `main` of `rad:z4De6Hp2tRvKbzFq85uyybQucNnii`.
 
 Repository text and commit messages describe the current work for a reader who

@@ -64,13 +64,16 @@ a patch.
 
 ## Checks
 
-From the repository root, with a `CARGO_TARGET_DIR` outside the worktree:
+From the repository root:
 
 ```
-CARGO_BUILD_JOBS=2 cargo fmt --check
-CARGO_BUILD_JOBS=2 cargo clippy --all-targets -- -D warnings
-CARGO_BUILD_JOBS=2 cargo test
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
 ```
+
+On shared hosts or in worktrees with a quota, follow the
+[build settings in AGENTS.md](AGENTS.md).
 
 The tests run the real `docket` binary against the fakes; the first run on the
 real tools has its own checklist in the operations guide.
