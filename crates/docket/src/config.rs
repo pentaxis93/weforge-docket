@@ -73,8 +73,8 @@ pub enum Delivery {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Harnesses {
     pub rad_bin: PathBuf,
-    /// The weforge-method checkout whose `weforge/skills/<name>/SKILL.md` the
-    /// Codex ship worker is told to read.
+    /// The weforge-method checkout whose `skills/<name>/SKILL.md` the
+    /// ship worker is told to read.
     pub method_checkout: PathBuf,
 }
 

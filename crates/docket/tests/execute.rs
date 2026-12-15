@@ -516,10 +516,9 @@ fn a_routine_issue_is_implemented_reviewed_merged_and_resolved() {
     assert!(prompt.contains(&format!("- patch: {patch}\n")), "{prompt}");
     let method = s.world.root().join("method");
     for skill in [
-        method.join("loader/skills/method/SKILL.md"),
-        method.join("weforge/skills/ship/SKILL.md"),
-        method.join("weforge/skills/radicle/SKILL.md"),
-        method.join("weforge/skills/reshape/SKILL.md"),
+        method.join("skills/ship/SKILL.md"),
+        method.join("skills/radicle/SKILL.md"),
+        method.join("skills/reshape/SKILL.md"),
     ] {
         let line = format!(
             "Before acting, read the following required skill completely from its absolute \
@@ -531,6 +530,15 @@ fn a_routine_issue_is_implemented_reviewed_merged_and_resolved() {
             "{prompt}"
         );
     }
+    assert_eq!(
+        prompt
+            .lines()
+            .filter(|line| line.starts_with("Before acting, read the following required skill"))
+            .count(),
+        3,
+        "{prompt}",
+    );
+    assert!(!prompt.contains("{{method_skill}}"), "{prompt}");
     for prompt in [&implemented[0]["prompt"], &ship[0]["prompt"]] {
         let prompt = prompt.as_str().unwrap();
         assert!(!prompt.contains("/var/empty"), "{prompt}");

@@ -30,7 +30,7 @@ The operator has three jobs, each described below:
 
 The host needs:
 
-- `rad` 1.10.3 and its `git-remote-rad`, with a Radicle home for the loop (its
+- `rad` and its matching `git-remote-rad`, with a Radicle home for the loop (its
   own key and node), so that the loop's commits and merges are signed by an
   identity that is plainly the loop's;
 - `git`;
@@ -39,9 +39,16 @@ The host needs:
   its environment;
 - an ssh-agent holding the loop's key. The works signs the ledger's commits
   through it;
-- a checkout of weforge-method at `harnesses.method_checkout`. The Codex ship
-  worker is told to read the skills in it;
+- a readable checkout of weforge-method at `harnesses.method_checkout`.
+  Use a checkout with the pack layout introduced in `bafbc8c9`. The ship
+  prompt requires `skills/ship/SKILL.md`, `skills/radicle/SKILL.md` and
+  `skills/reshape/SKILL.md` there;
 - whatever programs the served repositories' `checks` run, such as `cargo`.
+
+The CLI parsers and test fakes follow Radicle 1.10.3, the tested release.
+For other releases, the loop needs the same commands, options and output
+formats. The [first live run](#first-live-run) checks the behavior of the
+installed tools. If their output changes, update the parsers and fakes together.
 
 The loop's key must be a delegate of each served repository, because a merge is
 a delegate's fast-forward push to the target branch. Adding it is an identity
@@ -448,7 +455,9 @@ order:
   section 4 as launches that came to nothing, and the journal's launch records
   name the model that was served. A Claude launch that names no model at all is
   listed in section 4 as unconfirmed, without counting as unfinished. Codex
-  names none, so the ship launches are recorded as unconfirmed and not listed.
+  names none, so its ship launches are recorded as unconfirmed and not listed.
+  The loop handles routine work. A review counts as another family's only
+  when the run records the actual model.
 - Pushes and fast-forwards go through `git-remote-rad`. The tests use a plain
   bare remote; a patch opened, a fast-forward of `main` and the ledger's push
   must all complete against a real node.

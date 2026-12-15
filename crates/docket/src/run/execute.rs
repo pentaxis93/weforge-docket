@@ -1301,15 +1301,11 @@ pub fn ship_prompt(
     method_checkout: &Path,
 ) -> String {
     let skill = |path: PathBuf| path.join("SKILL.md").display().to_string();
-    let weforge = method_checkout.join("weforge").join("skills");
+    let skills = method_checkout.join("skills");
     doctrine::SHIP
-        .replace(
-            "{{method_skill}}",
-            &skill(method_checkout.join("loader").join("skills").join("method")),
-        )
-        .replace("{{ship_skill}}", &skill(weforge.join("ship")))
-        .replace("{{radicle_skill}}", &skill(weforge.join("radicle")))
-        .replace("{{reshape_skill}}", &skill(weforge.join("reshape")))
+        .replace("{{ship_skill}}", &skill(skills.join("ship")))
+        .replace("{{radicle_skill}}", &skill(skills.join("radicle")))
+        .replace("{{reshape_skill}}", &skill(skills.join("reshape")))
         .replace("{{session}}", &session.display().to_string())
         .replace("{{patch}}", patch)
         .replace("{{issue}}", issue)

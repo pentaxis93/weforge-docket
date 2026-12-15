@@ -1,4 +1,3 @@
-Before acting, read the following required skill completely from its absolute SKILL.md path and follow it: {{method_skill}}
 Before acting, read the following required skill completely from its absolute SKILL.md path and follow it: {{ship_skill}}
 Before acting, read the following required skill completely from its absolute SKILL.md path and follow it: {{radicle_skill}}
 Before acting, read the following required skill completely from its absolute SKILL.md path and follow it: {{reshape_skill}}

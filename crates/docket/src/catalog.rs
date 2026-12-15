@@ -224,13 +224,12 @@ mod tests {
     #[test]
     fn the_compiled_catalog_binds_every_role() {
         let c = Catalog::compiled().unwrap();
-        for r in [Role::Triage, Role::Implement, Role::Ship] {
-            c.binding(r).unwrap();
+        // The compiled catalog serves routine work, so it only requires a
+        // binding for every role. Another family's review requires the actual
+        // model in the run record.
+        for role in Role::ALL {
+            c.binding(role).unwrap();
         }
-        assert_ne!(
-            c.binding(Role::Implement).unwrap().harness,
-            c.binding(Role::Ship).unwrap().harness
-        );
     }
 
     #[test]
@@ -315,6 +314,11 @@ mod tests {
             std::fs::write(&file, "#!/bin/sh\n").unwrap();
             std::fs::set_permissions(&file, std::fs::Permissions::from_mode(mode)).unwrap();
         }
+        let first = Role::ALL
+            .into_iter()
+            .map(|role| catalog.binding(role).unwrap())
+            .find(|binding| binding.harness == ship.harness)
+            .unwrap();
         let e = catalog
             .require_harnesses(dir.path().as_os_str())
             .unwrap_err()
@@ -323,8 +327,8 @@ mod tests {
             e,
             format!(
                 "`{}`, bound to tier {}, is not an executable on PATH",
-                ship.harness.program(),
-                ship.tier
+                first.harness.program(),
+                first.tier
             )
         );
         std::fs::set_permissions(
