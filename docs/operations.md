@@ -1,5 +1,9 @@
 # Operating docket
 
+**Docket is given up. Do not deploy or run it.** The [README](../README.md) says
+why, and where its work is done. This guide is kept for reading the code: it
+describes how the program was built to be deployed and operated.
+
 `docket` is the nightly issue loop's binary. Once a night it reads the open
 issues of the repositories it serves, sets aside sub-issues, judges the rest as
 routine, clarify, route, defer or escalate, carries the routine ones through

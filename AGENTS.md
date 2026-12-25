@@ -1,12 +1,14 @@
 # Project instructions
 
-This repository is `docket`, the root of WeForge's nightly issue loop. It holds
-the works: the `docket` binary, which triages `weforge`'s open issues, launches
-workers to implement the routine ones as patches, keeps its ledger in the
-Radicle repository `docket-ledger` and renders the morning briefing. The
+This repository is `docket`, the root of WeForge's nightly issue loop, a program
+that is given up: do not deploy or run it. The [README](README.md) says why, and
+where its work is done. The repository holds the works: the `docket` binary, built
+to triage `weforge`'s open issues, launch workers to implement the routine ones
+as patches, keep its ledger in the Radicle repository `docket-ledger` and render
+the morning briefing. The
 [design](docs/superpowers/specs/2026-10-24-issue-follow-through-loop-design.md)
-governs what it does. [docs/operations.md](docs/operations.md) covers running
-the works: deploying it, reading its briefing, answering its escalations.
+governs what the code does. [docs/operations.md](docs/operations.md) describes
+how it was built to be deployed and operated.
 
 Decisions that bind more than one WeForge repository are recorded in weforge-commons (`rad:z4AwmzGV2fgzyck7sCvy8cwNqeJpY`), a public repository; a feature that touches such a decision cites the record there or proposes one.
 
